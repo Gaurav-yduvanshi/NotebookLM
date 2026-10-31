@@ -1,0 +1,83 @@
+# =============================================================================
+# Dockerfile.worker-io — Lightweight CPU I/O Worker
+# Handles: PDF/DOCX/URL parsing, TTS calls, presigned S3 ops, embedding batches
+# Does NOT include PaddleOCR or Whisper (those live in worker-ml)
+# Build: docker build -f infra/docker/Dockerfile.worker-io -t notebook-clone/worker-io .
+# =============================================================================
+
+# ── Stage 1: Builder ─────────────────────────────────────────────────────────
+FROM python:3.12-slim AS builder
+
+WORKDIR /build
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential libpq-dev \
+    # libmagic for MIME type detection
+    libmagic1 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --upgrade pip && \
+    pip wheel --no-cache-dir --wheel-dir /wheels \
+    # Celery task queue + Redis broker/backend
+    "celery[redis]>=5.4" \
+    "redis>=5.0" \
+    # Async DB
+    "sqlalchemy[asyncio]>=2.0" \
+    "asyncpg>=0.29" \
+    # Pydantic config
+    "pydantic-settings>=2.3" \
+    # PDF parsing (text + bbox, rotation-safe)
+    "pymupdf>=1.24" \
+    "pdfplumber>=0.11" \
+    # DOCX / PPTX parsing (added in Week 3, kept here to avoid image rebuild)
+    "python-docx>=1.1" \
+    "python-pptx>=0.6" \
+    # Web scraping (Week 3)
+    "trafilatura>=1.10" \
+    "httpx>=0.27" \
+    # Tokenizer (tiktoken for GPT-4o, fallback token counting)
+    "tiktoken>=0.7" \
+    # ML: embeddings (CPU-only sentence-transformers)
+    "sentence-transformers>=3.1" \
+    # S3 / MinIO
+    "boto3>=1.34" \
+    # Structured logging
+    "structlog>=24.1" \
+    # OpenTelemetry
+    "opentelemetry-api>=1.25" \
+    "opentelemetry-sdk>=1.25" \
+    # Hashlib is stdlib; sha256 needs no extra dep
+    "python-magic>=0.4"
+
+# ── Stage 2: Runtime ─────────────────────────────────────────────────────────
+FROM python:3.12-slim AS runtime
+
+WORKDIR /app
+
+# FFmpeg for audio mixing (Week 4) — included here so worker-io handles TTS stitching
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq5 libmagic1 ffmpeg curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /wheels /wheels
+RUN pip install --no-cache-dir --no-index --find-links=/wheels /wheels/*.whl && \
+    rm -rf /wheels
+
+# Non-root user
+RUN useradd -m -u 1001 workeruser
+COPY worker/ ./worker/
+COPY apps/api/app/core/ ./app/core/
+COPY apps/api/app/models/ ./app/models/
+COPY apps/api/app/db/ ./app/db/
+RUN chown -R workeruser:workeruser /app
+USER workeruser
+
+HEALTHCHECK --interval=60s --timeout=15s --start-period=30s --retries=3 \
+    CMD celery -A worker.celery_app inspect ping -d celery@$$HOSTNAME || exit 1
+
+# Start Celery consuming only CPU-safe I/O queues
+CMD ["celery", "-A", "worker.celery_app", "worker", \
+     "--loglevel=info", \
+     "--queues=ingest_io,studio_tts", \
+     "--concurrency=4", \
+     "--max-tasks-per-child=200"]

@@ -1,0 +1,131 @@
+"""
+apps/api/app/main.py
+=====================
+FastAPI application entry point.
+Configures middleware, CORS, routers, lifespan events, and health endpoint.
+"""
+from __future__ import annotations
+
+import time
+from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator
+
+import structlog
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.core.config import settings
+from app.core.logging import configure_logging, request_id_var, get_request_id
+
+# Configure logging before importing anything that logs
+configure_logging()
+log = structlog.get_logger(__name__)
+
+
+# ── Lifespan ──────────────────────────────────────────────────────────────────
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    """Application startup / shutdown lifecycle."""
+    log.info(
+        "Starting NotebookLM Clone API",
+        env=settings.APP_ENV,
+        embedding_model=settings.EMBEDDING_MODEL_ID,
+    )
+    yield
+    log.info("Shutting down NotebookLM Clone API")
+
+
+# ── App factory ───────────────────────────────────────────────────────────────
+app = FastAPI(
+    title="NotebookLM Clone API",
+    description=(
+        "Production-grade RAG API with two-stage PDF ingestion, hybrid retrieval "
+        "(HNSW + BM25), cross-encoder reranking, and streaming citation verification."
+    ),
+    version="0.1.0",
+    docs_url="/docs" if not settings.is_production else None,
+    redoc_url="/redoc" if not settings.is_production else None,
+    lifespan=lifespan,
+)
+
+# ── CORS ─────────────────────────────────────────────────────────────────────
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[str(o) for o in settings.CORS_ORIGINS],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-Request-Id"],
+)
+
+
+# ── Request trace-ID middleware ───────────────────────────────────────────────
+@app.middleware("http")
+async def trace_id_middleware(request: Request, call_next) -> Response:  # type: ignore[type-arg]
+    """Inject a unique request trace ID into context and response headers."""
+    import uuid
+    rid = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+    request_id_var.set(rid)
+    start = time.perf_counter()
+    response: Response = await call_next(request)
+    latency_ms = (time.perf_counter() - start) * 1000
+    response.headers["X-Request-Id"] = rid
+    log.info(
+        "http_request",
+        method=request.method,
+        path=request.url.path,
+        status=response.status_code,
+        latency_ms=round(latency_ms, 2),
+    )
+    return response
+
+
+# ── Health endpoints ──────────────────────────────────────────────────────────
+@app.get("/health", tags=["ops"], summary="Liveness probe")
+async def health() -> dict[str, str]:
+    return {"status": "ok", "env": settings.APP_ENV}
+
+
+@app.get("/health/ready", tags=["ops"], summary="Readiness probe")
+async def ready() -> dict[str, str]:
+    """
+    Readiness probe — verify DB and Redis connectivity.
+    Returns 503 if either dependency is unavailable.
+    """
+    from sqlalchemy import text
+    from app.db.session import AsyncSessionLocal
+    import redis.asyncio as aioredis
+
+    errors: dict[str, str] = {}
+
+    # Check DB
+    try:
+        async with AsyncSessionLocal() as session:
+            await session.execute(text("SELECT 1"))
+    except Exception as exc:
+        errors["db"] = str(exc)
+
+    # Check Redis
+    try:
+        r = aioredis.from_url(settings.REDIS_URL, socket_timeout=2)
+        await r.ping()
+        await r.aclose()
+    except Exception as exc:
+        errors["redis"] = str(exc)
+
+    if errors:
+        return JSONResponse(status_code=503, content={"status": "unavailable", "errors": errors})
+
+    return {"status": "ready"}
+
+
+# ── Routers (registered progressively as implemented) ─────────────────────────
+# Week 1 Day 2+: auth, notebooks, sources
+# from app.routers import auth, notebooks, sources, chat, studio, usage
+# app.include_router(auth.router, prefix="/auth", tags=["auth"])
+# app.include_router(notebooks.router, prefix="/notebooks", tags=["notebooks"])
+# app.include_router(sources.router, prefix="/sources", tags=["sources"])
+# app.include_router(chat.router, prefix="/notebooks", tags=["chat"])
+# app.include_router(studio.router, prefix="/notebooks", tags=["studio"])
+# app.include_router(usage.router, prefix="/notebooks", tags=["usage"])
