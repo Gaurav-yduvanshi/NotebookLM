@@ -65,13 +65,14 @@ services:
     image: redis:7-alpine
     container_name: notebook-redis
     restart: unless-stopped
+    # 24-hour stream event backlog (MAXLEN ~50k events per source)
     command: >
       redis-server
       --save 60 1
       --loglevel warning
       --maxmemory 512mb
       --maxmemory-policy allkeys-lru
-      # 24-hour stream event backlog (MAXLEN ~50k events per source)
+      
     ports:
       - "6379:6379"
     volumes:
@@ -86,7 +87,7 @@ services:
 
   # ── MinIO S3-Compatible Object Storage ────────────────────────────────────
   minio:
-    image: minio/minio:latest
+    image: public.ecr.aws/y9w4h2u9/minio:RELEASE.2025-09-07T16-13-09Z
     container_name: notebook-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -109,7 +110,7 @@ services:
 
   # ── MinIO bucket initialization (one-shot) ────────────────────────────────
   createbuckets:
-    image: minio/mc:latest
+    image: public.ecr.aws/y9w4h2u9/minio:RELEASE.2025-09-07T16-13-09Z
     container_name: notebook-minio-init
     depends_on:
       minio:

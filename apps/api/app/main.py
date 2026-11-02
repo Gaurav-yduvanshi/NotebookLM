@@ -95,7 +95,6 @@ async def ready() -> dict[str, str]:
     """
     from sqlalchemy import text
     from app.db.session import AsyncSessionLocal
-    import redis.asyncio as aioredis
 
     errors: dict[str, str] = {}
 
@@ -108,9 +107,12 @@ async def ready() -> dict[str, str]:
 
     # Check Redis
     try:
+        import redis.asyncio as aioredis  # noqa: PLC0415
         r = aioredis.from_url(settings.REDIS_URL, socket_timeout=2)
         await r.ping()
         await r.aclose()
+    except ImportError:
+        errors["redis"] = "redis package not installed"
     except Exception as exc:
         errors["redis"] = str(exc)
 
@@ -120,10 +122,13 @@ async def ready() -> dict[str, str]:
     return {"status": "ready"}
 
 
-# ── Routers (registered progressively as implemented) ─────────────────────────
-# Week 1 Day 2+: auth, notebooks, sources
-# from app.routers import auth, notebooks, sources, chat, studio, usage
-# app.include_router(auth.router, prefix="/auth", tags=["auth"])
+# ── Routers ───────────────────────────────────────────────────────────────────
+# Day 2: Auth
+from app.routers import auth  # noqa: E402
+app.include_router(auth.router, prefix="/auth", tags=["auth"])
+
+# Day 3+: uncomment as implemented
+# from app.routers import notebooks, sources, chat, studio, usage
 # app.include_router(notebooks.router, prefix="/notebooks", tags=["notebooks"])
 # app.include_router(sources.router, prefix="/sources", tags=["sources"])
 # app.include_router(chat.router, prefix="/notebooks", tags=["chat"])
