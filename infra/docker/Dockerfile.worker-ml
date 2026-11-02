@@ -8,7 +8,7 @@
 # ── Stage 1: Builder ─────────────────────────────────────────────────────────
 # Use CUDA 12.4 + cuDNN 9 base for PaddleOCR GPU acceleration.
 # Falls back gracefully to CPU if no GPU is present (PADDLE_USE_GPU=0).
-FROM nvidia/cuda:12.4.1-cudnn9-runtime-ubuntu22.04 AS builder
+FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
@@ -46,7 +46,7 @@ RUN python3.12 -m pip install --upgrade pip && \
     "python-magic>=0.4"
 
 # ── Stage 2: Runtime ─────────────────────────────────────────────────────────
-FROM nvidia/cuda:12.4.1-cudnn9-runtime-ubuntu22.04 AS runtime
+FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04 AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
