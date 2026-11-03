@@ -127,10 +127,13 @@ async def ready() -> dict[str, str]:
 from app.routers import auth  # noqa: E402
 app.include_router(auth.router, prefix="/auth", tags=["auth"])
 
-# Day 3+: uncomment as implemented
-# from app.routers import notebooks, sources, chat, studio, usage
-# app.include_router(notebooks.router, prefix="/notebooks", tags=["notebooks"])
-# app.include_router(sources.router, prefix="/sources", tags=["sources"])
+# Day 3: Notebooks & Sources
+from app.routers import notebooks, sources  # noqa: E402
+app.include_router(notebooks.router, prefix="/notebooks", tags=["notebooks"])
+app.include_router(sources.router, prefix="/sources", tags=["sources"])
+
+# Day 4+: uncomment as implemented
+# from app.routers import chat, studio, usage
 # app.include_router(chat.router, prefix="/notebooks", tags=["chat"])
 # app.include_router(studio.router, prefix="/notebooks", tags=["studio"])
 # app.include_router(usage.router, prefix="/notebooks", tags=["usage"])

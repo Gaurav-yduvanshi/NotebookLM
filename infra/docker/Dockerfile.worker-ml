@@ -14,11 +14,17 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3.12 python3.12-dev python3-pip \
+    software-properties-common curl \
+    && add-apt-repository -y ppa:deadsnakes/ppa \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    python3.12 python3.12-dev python3.12-venv \
     build-essential libpq-dev libgomp1 \
     # Tesseract fallback
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin \
     libmagic1 \
+    && curl -sS https://bootstrap.pypa.io/get-pip.py | python3.12 \
+    && ln -sf /usr/bin/python3.12 /usr/bin/python3 \
+    && ln -sf /usr/bin/python3.12 /usr/bin/python \
     && rm -rf /var/lib/apt/lists/*
 
 RUN python3.12 -m pip install --upgrade pip && \
@@ -55,15 +61,23 @@ ENV PADDLE_USE_GPU=1
 ENV CUDA_VISIBLE_DEVICES=0
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3.12 python3-pip \
+    software-properties-common curl \
+    && add-apt-repository -y ppa:deadsnakes/ppa \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    python3.12 python3.12-venv \
     libpq5 libgomp1 libmagic1 \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin \
-    ffmpeg curl \
+    ffmpeg \
+    && curl -sS https://bootstrap.pypa.io/get-pip.py | python3.12 \
+    && ln -sf /usr/bin/python3.12 /usr/bin/python3 \
+    && ln -sf /usr/bin/python3.12 /usr/bin/python \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /wheels /wheels
 RUN python3.12 -m pip install --no-cache-dir --no-index --find-links=/wheels /wheels/*.whl && \
     rm -rf /wheels
+
+WORKDIR /app
 
 # Non-root user
 RUN useradd -m -u 1001 workeruser
