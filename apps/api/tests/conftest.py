@@ -47,23 +47,8 @@ async def async_engine():
     )
 
     def create_tables(conn):
-        """
-        Create only the tables needed for unit tests (no VECTOR columns).
-        ChildChunk and EmbeddingCache require pgvector — use @pytest.mark.integration
-        for those tests.
-        """
-        from app.models.orm import (
-            User, Notebook, Source, ParentChunk,
-            Conversation, Message, Artifact, Base,
-        )
-        # Only create tables without VECTOR columns
-        tables_to_create = [
-            Base.metadata.tables[t] for t in [
-                "users", "notebooks", "sources", "parent_chunks",
-                "conversations", "messages", "artifacts",
-            ]
-        ]
-        Base.metadata.create_all(conn, tables=tables_to_create, checkfirst=True)
+        """Create all declarative tables for unit tests."""
+        Base.metadata.create_all(conn, checkfirst=True)
 
     async with engine.begin() as conn:
         await conn.run_sync(create_tables)
@@ -98,3 +83,27 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     ) as ac:
         yield ac
     app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture(scope="function")
+async def auth_headers(client: AsyncClient) -> dict[str, str]:
+    """Register and authenticate user A, returning auth headers."""
+    resp = await client.post(
+        "/auth/register",
+        json={"email": "alice@example.com", "password": "password123"},
+    )
+    assert resp.status_code == 201
+    token = resp.json()["token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest_asyncio.fixture(scope="function")
+async def user_b_headers(client: AsyncClient) -> dict[str, str]:
+    """Register and authenticate user B, returning auth headers."""
+    resp = await client.post(
+        "/auth/register",
+        json={"email": "bob@example.com", "password": "password123"},
+    )
+    assert resp.status_code == 201
+    token = resp.json()["token"]
+    return {"Authorization": f"Bearer {token}"}
