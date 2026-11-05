@@ -55,8 +55,8 @@ open http://localhost:3000
 | **Day 1** | Monorepo skeleton, Docker Compose (ParadeDB, Redis 7, MinIO), workers | ✅ Complete |
 | **Day 2** | SQLAlchemy 2.0 ORM models, Alembic migrations, Argon2id, JWT auth | ✅ Complete |
 | **Day 3** | Notebook CRUD, S3 presigned upload/confirm, 3-panel workspace shell (`WorkspaceLayout.tsx`) + Upload Modal | ✅ Complete |
-| **Day 4** | Rotation-safe PyMuPDF parser, Markdown table extractor, structure chunker, `PdfCanvas.tsx` | Next |
-| **Day 5** | Contextualized embedding batcher, two-stage Celery chord, Redis Streams SSE progress bridge | Upcoming |
+| **Day 4** | Rotation-safe PyMuPDF parser, Markdown table extractor, structure chunker, `PdfCanvas.tsx` | ✅ Complete |
+| **Day 5** | Contextualized embedding batcher, two-stage Celery chord, Redis Streams SSE progress bridge | Next |
 | **Week 2** | Hybrid RAG (HNSW + BM25 + RRF), Cross-Encoder reranker, verified streaming chat | Upcoming |
 | **Week 3** | Multi-format ingestion (DOCX, PPTX, URL, YouTube, Whisper audio) + GPU OCR | Upcoming |
 | **Week 4** | Studio artifacts (Executive Summary, Study Guide, FAQ, Timeline) + Two-Host Podcast | Upcoming |
@@ -274,3 +274,162 @@ npm run dev
    - **Header**:
      - Click the notebook title to test inline renaming and saving.
      - Click the back arrow (`<`) to return to the Notebooks dashboard.
+
+
+---
+
+## Day 4 Features Implemented
+
+### 1. Rotation-Safe PyMuPDF Coordinate Parser (`worker/ingestion/parsers/pdf.py`)
+- **Normalized Visual Coordinate Space**: Coordinates are normalized to $[0.0, 1.0]$ visual unit space with origin $(0,0)$ at the visual top-left after rotation.
+- **Rotation Matrix Transformation**: Applies `page.rotation_matrix` prior to unit normalization:
+  ```python
+  vis_rect = (fitz_rect * page.rotation_matrix).normalize()
+  page_w, page_h = page.rect.width, page.rect.height
+  norm_rect = (
+      max(0.0, min(1.0, vis_rect.x0 / page_w)),
+      max(0.0, min(1.0, vis_rect.y0 / page_h)),
+      max(0.0, min(1.0, vis_rect.x1 / page_w)),
+      max(0.0, min(1.0, vis_rect.y1 / page_h)),
+  )
+  ```
+- **Hierarchical Heading Tracking**: Estimates body font size across the document, identifies headings (H1/H2/H3) via font metrics and regex patterns, and dynamically maintains the `heading_path` stack (e.g. `["Chapter 1", "Methods"]`).
+- **Lossless Locators**: Tracks `page`, `bbox`, `char_span` (start/end character offsets), and `kind` (`heading`, `paragraph`, `table`, `list`).
+
+### 2. `pdfplumber` Cross-Page Markdown Table Extractor (`worker/ingestion/parsers/tables.py`)
+- **GitHub-Flavored Markdown (GFM)**: Converts extracted tabular data into standard Markdown with sanitized cell values (escapes `|` and replaces internal newlines with `<br>`).
+- **Cross-Page Table Merging**: Detects consecutive tables spanning page breaks with matching column counts and merges them into a single continuous table structure.
+- **600-Token Splitting with Repeated Headers**: When a table exceeds 600 tokens, it splits every 25 rows and repeats the Markdown header and separator rows in each segment to preserve tabular schema.
+- **Table-Area Masking**: PyMuPDF automatically suppresses raw text blocks that overlap with detected table regions, preventing duplicate text extraction.
+
+### 3. Single-Pass Structure-Aware Parent-Child Chunker (`worker/ingestion/chunker.py`)
+- **Parent Chunking ($600 \le \text{tokens} \le 800$)**:
+  - Groups consecutive blocks sharing `heading_path` in a single coordinator pass.
+  - Sequential global ordinals (`ordinal = 0, 1, 2, ...`).
+  - **Anti-Orphan Guarantee**: Section headings are never orphaned from their introductory paragraphs.
+- **Child Chunking ($150 \le \text{tokens} \le 200$)**:
+  - Subdivides each parent chunk using sentence-aware boundary splitting with a 15% sliding sentence overlap.
+  - Sequential global ordinals across the document.
+- **Clean vs. Contextualized Invariant**:
+  - `child.text`: Clean, unmodified source text for BM25 term frequencies and exact citation quotes.
+  - `child.section_path`: Breadcrumb hierarchy (`" > ".join(heading_path)`).
+  - `child.embedding_input`: Contextualized string `f"[Document: {source_title} | Section: {section_path}] {child.text}"`.
+  - `child.chunk_hash`: Deterministic SHA-256 `sha256(f"{embedding_model_id}:{embedding_input}")`.
+  - **Bounding Box Propagation**: Aggregates and merges normalized bounding boxes `[{"page": p, "rect": [x0, y0, x1, y1]}]` from constitutive blocks.
+
+### 4. Base `react-pdf` Document Viewer (`PdfCanvas.tsx` & `DocumentViewer.tsx`)
+- **`PdfCanvas.tsx`**:
+  - Renders PDF documents using `react-pdf` with local worker (`/pdf.worker.min.mjs`).
+  - Page navigation controls: Prev, Next, page indicator (`Page X / Y`).
+  - Zoom controls: Zoom In (+), Zoom Out (-), Reset (100%), and 90° Clockwise Rotation.
+  - **Normalized Bounding Box Highlights**: Renders responsive overlay highlights directly over PDF pages matching normalized visual coordinates:
+    ```tsx
+    left: `${normRect[0] * 100}%`,
+    top: `${normRect[1] * 100}%`,
+    width: `${(normRect[2] - normRect[0]) * 100}%`,
+    height: `${(normRect[3] - normRect[1]) * 100}%`
+    ```
+- **`DocumentViewer.tsx`**:
+  - Client component with dynamic SSR-disabled loading.
+  - Automatically fetches short-lived presigned GET URLs from `GET /sources/{id}/view-url`.
+  - Integrated into Panel 3 of `WorkspaceLayout.tsx`, activating whenever a user clicks on a PDF source.
+
+---
+
+## How to Test Day 4 Deliverables
+
+### 1. Automated Python Test Suite (Parsers, Tables, Chunker)
+Run all 16 Day 4 unit and integration tests:
+```bash
+# In virtual environment or Docker worker
+PYTHONPATH=. .venv/bin/pytest worker/tests/
+```
+Expected output:
+```text
+notebook-clone/worker/tests/test_chunker.py .....                        [ 31%]
+notebook-clone/worker/tests/test_pdf_parser.py ......                    [ 68%]
+notebook-clone/worker/tests/test_table_extractor.py .....                [100%]
+============================== 16 passed in 0.75s ==============================
+```
+
+To run both API and Worker test suites (56 total tests):
+```bash
+PYTHONPATH=.:apps/api .venv/bin/pytest apps/api/tests worker/tests
+```
+Expected output:
+```text
+============================== 56 passed in 8.00s ==============================
+```
+
+### 2. Manual CLI Verification of Rotation-Safe Coordinate Transformation
+Run the following script to verify coordinate transformation across 0°, 90°, 180°, and 270° orientations:
+```bash
+PYTHONPATH=. .venv/bin/python -c "
+import pymupdf
+from worker.ingestion.parsers.pdf import PyMuPDFParser
+
+for rot in [0, 90, 180, 270]:
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((100, 100), 'Rotation Test', fontsize=16)
+    if rot != 0:
+        page.set_rotation(rot)
+    blocks = PyMuPDFParser().parse(doc.tobytes())
+    bbox = blocks[0].bbox
+    print(f'Rotation {rot:3d}° -> BBox in [0,1]: x0={bbox[0]:.3f}, y0={bbox[1]:.3f}, x1={bbox[2]:.3f}, y1={bbox[3]:.3f}')
+"
+```
+
+### 3. Manual CLI Verification of Cross-Page Markdown Table Extractor
+Test cross-page table merging and splitting for tables exceeding 600 tokens:
+```bash
+PYTHONPATH=. .venv/bin/python -c "
+from worker.ingestion.parsers.tables import RawTable, TableExtractor
+
+extractor = TableExtractor(max_tokens_before_split=100, rows_per_split=25)
+t1 = RawTable(page=1, bbox=(0.1, 0.5, 0.9, 0.9), headers=['A', 'B'], rows=[['1', 'V1']])
+t2 = RawTable(page=2, bbox=(0.1, 0.1, 0.9, 0.4), headers=['A', 'B'], rows=[['2', 'V2']])
+blocks = extractor.merge_and_split_tables([t1, t2])
+print('Merged cross-page table blocks:', len(blocks))
+print(blocks[0].text)
+"
+```
+
+### 4. Manual CLI Verification of Parent-Child Chunker
+Verify parent grouping, anti-orphan heading preservation, and contextualized embedding input:
+```bash
+PYTHONPATH=. .venv/bin/python -c "
+from worker.ingestion.models import Block
+from worker.ingestion.chunker import StructureAwareChunker
+
+blocks = [
+    Block('1. Introduction', 'heading', ['1. Introduction'], page=1, bbox=(0.1, 0.05, 0.5, 0.08)),
+    Block('Deep neural networks learn abstract representations.', 'paragraph', ['1. Introduction'], page=1, bbox=(0.1, 0.1, 0.9, 0.2)),
+]
+chunker = StructureAwareChunker()
+parents, children = chunker.chunk(blocks, source_title='Sample Doc')
+print('Parent 0 text:', parents[0].text)
+print('Child 0 clean text:', children[0].text)
+print('Child 0 contextualized input:', children[0].embedding_input)
+print('Child 0 chunk_hash:', children[0].chunk_hash)
+print('Child 0 bboxes:', children[0].bboxes)
+"
+```
+
+### 5. Frontend Verification (`PdfCanvas.tsx` & `DocumentViewer.tsx`)
+1. **Next.js Production Build**:
+   ```bash
+   cd apps/web
+   npm run build
+   ```
+   Verify that all pages compile cleanly with zero TypeScript or bundling errors.
+2. **Interactive UI Testing**:
+   - Start the web application: `npm run dev` or view via Docker at `http://localhost:3000`.
+   - Open a notebook at `http://localhost:3000/notebooks/[id]`.
+   - Upload or click on an existing PDF in the **Sources** panel.
+   - Switch to the **Viewer** tab in the right panel (or click the eye icon on the PDF source).
+   - Verify that `PdfCanvas` displays the PDF pages with toolbar controls:
+     - Navigate through pages using `<` and `>`.
+     - Zoom in and out using `+` and `-`, or reset zoom to 100%.
+     - Rotate pages clockwise using the rotate button.
+     - Observe bounding box highlight overlays pulsing over target text regions.
