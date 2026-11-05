@@ -22,6 +22,7 @@ from typing import Any
 from celery import chord, shared_task
 
 from worker.celery_app import app
+from worker.ingestion import Block, PyMuPDFParser, StructureAwareChunker
 
 log = logging.getLogger(__name__)
 

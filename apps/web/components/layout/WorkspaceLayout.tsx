@@ -21,6 +21,7 @@ import {
 import { Header } from "./Header";
 import { SourceList } from "../sources/SourceList";
 import { UploadModal } from "../sources/UploadModal";
+import { DocumentViewer } from "../viewer/DocumentViewer";
 import { Notebook, Source } from "../../lib/types";
 import { api } from "../../lib/api";
 
@@ -431,43 +432,9 @@ export function WorkspaceLayout({
                     </div>
                   </div>
                 ) : (
-                  /* Document Viewer Shell */
+                  /* Document Viewer with PdfCanvas */
                   <div className="h-full flex flex-col">
-                    {activeSource ? (
-                      <div className="flex-1 flex flex-col space-y-3">
-                        <div className="flex items-center justify-between pb-2 border-b border-white/[0.08]">
-                          <span className="text-xs font-medium text-slate-200 truncate max-w-[200px]" title={activeSource.title}>
-                            {activeSource.title}
-                          </span>
-                          <span className="text-[10px] uppercase font-semibold text-slate-400 bg-white/[0.06] px-1.5 py-0.5 rounded">
-                            {activeSource.type}
-                          </span>
-                        </div>
-
-                        {/* Document Viewer Frame Placeholder (PdfCanvas.tsx will mount here in Day 4) */}
-                        <div className="flex-1 rounded-xl bg-black/30 border border-white/[0.06] p-4 flex flex-col items-center justify-center text-center">
-                          <FileText className="w-8 h-8 text-slate-600 mb-2 opacity-60" />
-                          <p className="text-xs font-medium text-slate-300">
-                            Document Viewer Shell
-                          </p>
-                          <p className="text-[11px] text-slate-500 mt-1 max-w-[200px]">
-                            {activeSource.type === "pdf"
-                              ? "Base react-pdf canvas will render this document with bounding-box overlays in Day 4."
-                              : `Previewing ${activeSource.title}`}
-                          </p>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500">
-                        <FileText className="w-7 h-7 text-slate-600 mb-2 opacity-40" />
-                        <p className="text-xs font-medium text-slate-400">
-                          No source selected
-                        </p>
-                        <p className="text-[11px] text-slate-500 mt-1 max-w-[180px]">
-                          Click on a source in the left panel to inspect and preview.
-                        </p>
-                      </div>
-                    )}
+                    <DocumentViewer source={activeSource} />
                   </div>
                 )}
               </div>
