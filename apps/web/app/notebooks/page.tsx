@@ -44,9 +44,9 @@ export default function NotebooksPage() {
       // Auto-register demo user if unauthenticated for local developer convenience
       if (!api.getToken()) {
         try {
-          await api.login("user@notebooklm.local", "password123");
+          await api.login("user@gmail.com", "password123");
         } catch {
-          await api.register("user@notebooklm.local", "password123");
+          await api.register("user@gmail.com", "password123");
         }
       }
       const data = await api.getNotebooks();

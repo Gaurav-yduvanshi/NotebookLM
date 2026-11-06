@@ -24,9 +24,9 @@ export default function NotebookWorkspacePage() {
       // Ensure user has auth token (local dev fallback)
       if (!api.getToken()) {
         try {
-          await api.login("user@notebooklm.local", "password123");
+          await api.login("user@gmail.com", "password123");
         } catch {
-          await api.register("user@notebooklm.local", "password123");
+          await api.register("user@gmail.com", "password123");
         }
       }
 

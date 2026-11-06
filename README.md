@@ -499,7 +499,7 @@ print('Child 0 bboxes:', children[0].bboxes)
 
 ## How to Test Day 5 Deliverables
 
-### 1. Automated Python Test Suite (72 Total Tests)
+### 1. Automated Python Test Suite (73 Total Tests)
 Run all Day 1–5 tests across both API and worker modules:
 ```bash
 cd /home/gaurav/ml-workspace/NotebookLM/notebook-clone
@@ -507,15 +507,26 @@ cd /home/gaurav/ml-workspace/NotebookLM/notebook-clone
 # Run all Day 5 tests (embedder, events, SSE bridge, ingestion chord)
 PYTHONPATH=.:apps/api .venv/bin/pytest worker/tests/test_embedder.py worker/tests/test_events.py worker/tests/test_ingestion_chord.py apps/api/tests/test_events_sse.py
 
-# Run the complete test suite (72 tests)
+# Run the complete test suite (73 tests)
 PYTHONPATH=.:apps/api .venv/bin/pytest apps/api/tests worker/tests
 ```
 Expected output:
 ```text
-============================== 72 passed in 5.37s ==============================
+============================== 73 passed in 8.39s ==============================
 ```
 
-### 2. Manual CLI Verification: Embedding Batcher & Cache Deduplication
+### 2. SSE Authentication Troubleshooting & Fix (Dual-Mode JWT Auth)
+- **Problem**: When the browser connects to `GET /sources/{id}/events` via native `new EventSource(url)`, the browser `EventSource` API does not support custom request headers like `Authorization: Bearer <token>`. When FastAPI's `get_current_user` strictly required an `Authorization` header, the browser SSE request was rejected with `401 Unauthorized`.
+- **Solution**:
+  1. `apps/api/app/core/deps.py`: `get_current_user` accepts both `Authorization: Bearer <token>` and `?token=<jwt>` query parameter (`_bearer = HTTPBearer(auto_error=False)`). If the header is missing, it seamlessly falls back to the query parameter token while enforcing identical cryptographic signature verification and tenant isolation.
+  2. `apps/web/lib/api.ts`: `getSourceEventsUrl(sourceId)` automatically appends `?token=${encodeURIComponent(token)}` to the SSE stream URL.
+- **Verification via curl**:
+  ```bash
+  # Test with query parameter token (EventSource browser mode):
+  curl -N "http://localhost:8000/sources/<SOURCE_ID>/events?token=<TOKEN>"
+  ```
+
+### 3. Manual CLI Verification: Embedding Batcher & Cache Deduplication
 Verify contextual input formatting, hash determinism, and cache reuse:
 ```bash
 PYTHONPATH=.:apps/api .venv/bin/python -c "
