@@ -8,6 +8,7 @@ from worker.ingestion.chunker import (
     ParentChunkData,
     StructureAwareChunker,
 )
+from worker.ingestion.embedder import EmbeddingBatcher, EmbeddingModelProvider
 from worker.ingestion.models import Block, BlockKind
 from worker.ingestion.parsers.pdf import PyMuPDFParser
 from worker.ingestion.parsers.tables import RawTable, TableExtractor
@@ -21,4 +22,6 @@ __all__ = [
     "StructureAwareChunker",
     "ParentChunkData",
     "ChildChunkData",
+    "EmbeddingBatcher",
+    "EmbeddingModelProvider",
 ]
