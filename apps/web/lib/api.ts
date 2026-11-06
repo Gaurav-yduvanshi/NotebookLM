@@ -221,7 +221,9 @@ class ApiClient {
   }
 
   getSourceEventsUrl(sourceId: string): string {
-    return `${API_BASE_URL}/sources/${sourceId}/events`;
+    const token = this.getToken();
+    const query = token ? `?token=${encodeURIComponent(token)}` : "";
+    return `${API_BASE_URL}/sources/${sourceId}/events${query}`;
   }
 }
 

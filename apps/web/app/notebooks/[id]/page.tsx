@@ -24,9 +24,9 @@ export default function NotebookWorkspacePage() {
       // Ensure user has auth token (local dev fallback)
       if (!api.getToken()) {
         try {
-          await api.login("user@notebooklm.local", "password123");
+          await api.login("user@gmail.com", "password123");
         } catch {
-          await api.register("user@notebooklm.local", "password123");
+          await api.register("user@gmail.com", "password123");
         }
       }
 
@@ -49,7 +49,7 @@ export default function NotebookWorkspacePage() {
     fetchData();
   }, [fetchData]);
 
-  const handleRefreshSources = async () => {
+  const handleRefreshSources = useCallback(async () => {
     if (!id) return;
     try {
       const updatedSources = await api.getSources(id);
@@ -57,7 +57,7 @@ export default function NotebookWorkspacePage() {
     } catch (err) {
       console.error("Failed to refresh sources:", err);
     }
-  };
+  }, [id]);
 
   const handleRenameNotebook = async (newTitle: string) => {
     if (!id || !notebook) return;

@@ -36,7 +36,7 @@ def sanitize_cell(cell: Any) -> str:
     """Sanitize cell text for safe GitHub-Flavored Markdown rendering."""
     if cell is None:
         return ""
-    text = str(cell).strip()
+    text = str(cell).strip().replace("\x00", "")
     # Replace newlines with <br> to keep table rows on a single markdown line
     text = text.replace("\r\n", "<br>").replace("\n", "<br>").replace("\r", "<br>")
     # Escape pipe characters so they don't break table column structure
@@ -82,8 +82,12 @@ class TableExtractor:
         self.max_tokens_before_split = max_tokens_before_split
         self.rows_per_split = rows_per_split
 
-    def extract_raw_tables(self, pdf_source: str | bytes | io.BytesIO) -> list[RawTable]:
-        """Extract all raw tables from a PDF using pdfplumber."""
+    def extract_raw_tables(
+        self,
+        pdf_source: str | bytes | io.BytesIO,
+        pages: list[int] | None = None,
+    ) -> list[RawTable]:
+        """Extract raw tables from a PDF using pdfplumber, optionally restricted to specified pages."""
         raw_tables: list[RawTable] = []
 
         if isinstance(pdf_source, bytes):
@@ -92,7 +96,12 @@ class TableExtractor:
             pdf_file = pdf_source  # type: ignore[assignment]
 
         with pdfplumber.open(pdf_file) as pdf:
-            for page_idx, page in enumerate(pdf.pages, start=1):
+            total_pages = len(pdf.pages)
+            target_pages = pages if pages is not None else list(range(1, total_pages + 1))
+            for page_num in sorted(target_pages):
+                if page_num < 1 or page_num > total_pages:
+                    continue
+                page = pdf.pages[page_num - 1]
                 page_w = float(page.width)
                 page_h = float(page.height)
                 if page_w <= 0 or page_h <= 0:
@@ -127,7 +136,7 @@ class TableExtractor:
 
                     raw_tables.append(
                         RawTable(
-                            page=page_idx,
+                            page=page_num,
                             bbox=norm_bbox,
                             headers=headers,
                             rows=data_rows,

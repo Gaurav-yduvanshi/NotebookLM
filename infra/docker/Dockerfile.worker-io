@@ -47,7 +47,8 @@ RUN pip install --upgrade pip && \
     "opentelemetry-api>=1.25" \
     "opentelemetry-sdk>=1.25" \
     # Hashlib is stdlib; sha256 needs no extra dep
-    "python-magic>=0.4"
+    "python-magic>=0.4" \
+    "pgvector>=0.3"
 
 # ── Stage 2: Runtime ─────────────────────────────────────────────────────────
 FROM python:3.12-slim AS runtime

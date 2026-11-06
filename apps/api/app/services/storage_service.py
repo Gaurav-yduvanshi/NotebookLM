@@ -40,6 +40,21 @@ class StorageService:
             )
         return self._client
 
+    @property
+    def presign_client(self) -> BaseClient:
+        """Create a client whose endpoint is reachable by browser clients."""
+        return boto3.client(
+            "s3",
+            endpoint_url=settings.S3_PUBLIC_ENDPOINT_URL,
+            aws_access_key_id=settings.S3_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY,
+            region_name=settings.S3_REGION,
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+            ),
+        )
+
     def generate_presigned_upload_url(
         self,
         key: str,
@@ -59,7 +74,7 @@ class StorageService:
             "Key": key,
             "ContentType": mime_type,
         }
-        return self.client.generate_presigned_url(
+        return self.presign_client.generate_presigned_url(
             ClientMethod="put_object",
             Params=params,
             ExpiresIn=expires,
@@ -80,7 +95,7 @@ class StorageService:
             "Bucket": bucket_name,
             "Key": key,
         }
-        return self.client.generate_presigned_url(
+        return self.presign_client.generate_presigned_url(
             ClientMethod="get_object",
             Params=params,
             ExpiresIn=expires,

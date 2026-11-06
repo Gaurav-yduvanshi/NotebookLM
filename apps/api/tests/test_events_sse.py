@@ -38,6 +38,33 @@ class TestSourceEventsSSE:
         resp = await client.get(f"/sources/{user_a_source}/events")
         assert resp.status_code == 401
 
+    async def test_sse_query_param_auth(
+        self, client: AsyncClient, auth_headers: dict[str, str], user_a_source: str
+    ) -> None:
+        """SSE endpoint must authenticate when JWT token is supplied in ?token= query parameter."""
+        token = auth_headers["Authorization"].split(" ")[1]
+        mock_redis = AsyncMock()
+        mock_redis.xread.return_value = [
+            (
+                f"source:events:{user_a_source}",
+                [
+                    (
+                        "1717148000-0",
+                        {
+                            "event": "source.ready",
+                            "data": json.dumps({"source_id": user_a_source, "status": "ready"}),
+                        },
+                    )
+                ],
+            )
+        ]
+
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
+            # No Authorization header provided, only ?token=...
+            resp = await client.get(f"/sources/{user_a_source}/events?token={token}")
+            assert resp.status_code == 200
+            assert "text/event-stream" in resp.headers["content-type"]
+
     async def test_sse_tenant_isolation(
         self,
         client: AsyncClient,

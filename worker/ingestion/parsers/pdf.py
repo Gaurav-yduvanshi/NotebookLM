@@ -84,8 +84,8 @@ class PyMuPDFParser:
                 pdf_bytes = f.read()
             doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
 
-        # 1. Extract raw tables using pdfplumber
-        raw_tables = self.table_extractor.extract_raw_tables(io.BytesIO(pdf_bytes))
+        # 1. Extract raw tables using pdfplumber (scoped only to target batch pages)
+        raw_tables = self.table_extractor.extract_raw_tables(io.BytesIO(pdf_bytes), pages=pages)
         tables_by_page: dict[int, list[RawTable]] = {}
         for t in raw_tables:
             tables_by_page.setdefault(t.page, []).append(t)

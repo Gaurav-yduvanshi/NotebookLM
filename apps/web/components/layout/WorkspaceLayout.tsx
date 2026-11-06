@@ -64,6 +64,14 @@ export function WorkspaceLayout({
     Array<{ id: string; role: "user" | "assistant"; content: string }>
   >([]);
 
+  // Live sources state with active SSE stream bindings
+  const [liveSources, setLiveSources] = useState<Source[]>(sources);
+  const activeStreams = React.useRef<Map<string, EventSource>>(new Map());
+
+  React.useEffect(() => {
+    setLiveSources(sources);
+  }, [sources]);
+
   // Update selected sources when new sources arrive
   React.useEffect(() => {
     setSelectedSourceIds((prev) => {
@@ -80,39 +88,77 @@ export function WorkspaceLayout({
 
   // Listen for live SSE progress events on active processing sources
   React.useEffect(() => {
-    const processingSources = sources.filter((s) =>
+    const processingSources = liveSources.filter((s) =>
       ["pending_upload", "queued", "parsing", "chunking", "embedding", "summarizing"].includes(s.status)
     );
 
-    if (processingSources.length === 0) return;
-
-    const eventSources: EventSource[] = [];
-
     processingSources.forEach((s) => {
+      if (activeStreams.current.has(s.id)) return;
+
       try {
         const es = new EventSource(api.getSourceEventsUrl(s.id), { withCredentials: true });
-        const onUpdate = () => {
+        activeStreams.current.set(s.id, es);
+
+        const handleProgress = (event: MessageEvent) => {
+          try {
+            const data = JSON.parse(event.data);
+            setLiveSources((prev) =>
+              prev.map((item) =>
+                item.id === s.id
+                  ? {
+                      ...item,
+                      status: data.status || item.status,
+                      processed_units:
+                        data.processed_units !== undefined ? data.processed_units : item.processed_units,
+                      total_units:
+                        data.total_units !== undefined ? data.total_units : item.total_units,
+                      error: data.error !== undefined ? data.error : item.error,
+                    }
+                  : item
+              )
+            );
+          } catch (e) {
+            console.debug("SSE parse error", e);
+          }
+        };
+
+        const handleTerminal = (event: MessageEvent) => {
+          handleProgress(event);
+          es.close();
+          activeStreams.current.delete(s.id);
           onRefreshSources();
         };
-        es.addEventListener("source.progress", onUpdate);
-        es.addEventListener("source.ready", () => {
-          onRefreshSources();
-          es.close();
-        });
-        es.addEventListener("source.failed", () => {
-          onRefreshSources();
-          es.close();
-        });
-        eventSources.push(es);
+
+        es.addEventListener("source.parsing", handleProgress);
+        es.addEventListener("source.progress", handleProgress);
+        es.addEventListener("source.ready", handleTerminal);
+        es.addEventListener("source.failed", handleTerminal);
+
+        es.onerror = (e) => {
+          console.debug("SSE stream notice for source", s.id, e);
+        };
       } catch (e) {
         console.debug("SSE subscription error:", e);
       }
     });
 
+    // Cleanup streams for sources that are no longer processing
+    const processingIds = new Set(processingSources.map((s) => s.id));
+    activeStreams.current.forEach((es, id) => {
+      if (!processingIds.has(id)) {
+        es.close();
+        activeStreams.current.delete(id);
+      }
+    });
+  }, [liveSources, onRefreshSources]);
+
+  // Cleanup all streams on unmount
+  React.useEffect(() => {
     return () => {
-      eventSources.forEach((es) => es.close());
+      activeStreams.current.forEach((es) => es.close());
+      activeStreams.current.clear();
     };
-  }, [sources, onRefreshSources]);
+  }, []);
 
   const handleToggleSourceSelect = (sourceId: string) => {
     setSelectedSourceIds((prev) => {
@@ -227,7 +273,7 @@ export function WorkspaceLayout({
               {/* Source List */}
               <div className="flex-1 overflow-hidden">
                 <SourceList
-                  sources={sources}
+                  sources={liveSources}
                   selectedSourceIds={selectedSourceIds}
                   onToggleSelect={handleToggleSourceSelect}
                   onSelectAll={handleSelectAllSources}
