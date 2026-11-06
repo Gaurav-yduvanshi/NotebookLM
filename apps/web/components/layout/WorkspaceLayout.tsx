@@ -78,6 +78,42 @@ export function WorkspaceLayout({
     }
   }, [sources]);
 
+  // Listen for live SSE progress events on active processing sources
+  React.useEffect(() => {
+    const processingSources = sources.filter((s) =>
+      ["pending_upload", "queued", "parsing", "chunking", "embedding", "summarizing"].includes(s.status)
+    );
+
+    if (processingSources.length === 0) return;
+
+    const eventSources: EventSource[] = [];
+
+    processingSources.forEach((s) => {
+      try {
+        const es = new EventSource(api.getSourceEventsUrl(s.id), { withCredentials: true });
+        const onUpdate = () => {
+          onRefreshSources();
+        };
+        es.addEventListener("source.progress", onUpdate);
+        es.addEventListener("source.ready", () => {
+          onRefreshSources();
+          es.close();
+        });
+        es.addEventListener("source.failed", () => {
+          onRefreshSources();
+          es.close();
+        });
+        eventSources.push(es);
+      } catch (e) {
+        console.debug("SSE subscription error:", e);
+      }
+    });
+
+    return () => {
+      eventSources.forEach((es) => es.close());
+    };
+  }, [sources, onRefreshSources]);
+
   const handleToggleSourceSelect = (sourceId: string) => {
     setSelectedSourceIds((prev) => {
       const next = new Set(prev);
