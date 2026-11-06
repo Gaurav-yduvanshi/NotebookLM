@@ -57,7 +57,13 @@ export function SourceList({
     }
   };
 
-  const getStatusBadge = (status: Source["status"]) => {
+  const getStatusBadge = (source: Source) => {
+    const status = source.status;
+    const percent =
+      source.total_units && source.total_units > 0
+        ? Math.min(100, Math.round((source.processed_units / source.total_units) * 100))
+        : null;
+
     switch (status) {
       case "ready":
         return (
@@ -74,7 +80,9 @@ export function SourceList({
         return (
           <span className="inline-flex items-center space-x-1.5 text-[11px] text-blue-400/90">
             <Loader2 className="w-2.5 h-2.5 animate-spin text-blue-400" />
-            <span className="capitalize">{status}</span>
+            <span className="capitalize">
+              {status} {percent !== null ? `(${percent}%)` : ""}
+            </span>
           </span>
         );
       case "queued":
@@ -87,7 +95,10 @@ export function SourceList({
         );
       case "failed":
         return (
-          <span className="inline-flex items-center space-x-1.5 text-[11px] text-rose-400/90">
+          <span
+            className="inline-flex items-center space-x-1.5 text-[11px] text-rose-400/90"
+            title={source.error || "Processing failed"}
+          >
             <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
             <span>Failed</span>
           </span>
@@ -170,7 +181,7 @@ export function SourceList({
                     {source.title}
                   </p>
                   <div className="flex items-center space-x-2 mt-0.5">
-                    {getStatusBadge(source.status)}
+                    {getStatusBadge(source)}
                     {source.meta?.size && (
                       <span className="text-[10px] text-slate-500">
                         &bull; {Math.round(source.meta.size / 1024)} KB

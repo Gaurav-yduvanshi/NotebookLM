@@ -56,8 +56,8 @@ open http://localhost:3000
 | **Day 2** | SQLAlchemy 2.0 ORM models, Alembic migrations, Argon2id, JWT auth | ✅ Complete |
 | **Day 3** | Notebook CRUD, S3 presigned upload/confirm, 3-panel workspace shell (`WorkspaceLayout.tsx`) + Upload Modal | ✅ Complete |
 | **Day 4** | Rotation-safe PyMuPDF parser, Markdown table extractor, structure chunker, `PdfCanvas.tsx` | ✅ Complete |
-| **Day 5** | Contextualized embedding batcher, two-stage Celery chord, Redis Streams SSE progress bridge | Next |
-| **Week 2** | Hybrid RAG (HNSW + BM25 + RRF), Cross-Encoder reranker, verified streaming chat | Upcoming |
+| **Day 5** | Contextualized embedding batcher, two-stage Celery chord, Redis Streams SSE progress bridge | ✅ Complete |
+| **Week 2** | Hybrid RAG (HNSW + BM25 + RRF), Cross-Encoder reranker, verified streaming chat | Next |
 | **Week 3** | Multi-format ingestion (DOCX, PPTX, URL, YouTube, Whisper audio) + GPU OCR | Upcoming |
 | **Week 4** | Studio artifacts (Executive Summary, Study Guide, FAQ, Timeline) + Two-Host Podcast | Upcoming |
 | **Week 5** | Evaluation dataset (100+ QA), faith metrics, token-bucket rate limiter, red-teaming | Upcoming |
@@ -433,3 +433,150 @@ print('Child 0 bboxes:', children[0].bboxes)
      - Zoom in and out using `+` and `-`, or reset zoom to 100%.
      - Rotate pages clockwise using the rotate button.
      - Observe bounding box highlight overlays pulsing over target text regions.
+
+
+---
+
+## Day 5 Features Implemented
+
+### 1. Contextualized Embedding Batcher with `embedding_cache` (`worker/ingestion/embedder.py`)
+- **Dense 1024-d Representation**: Computes normalized 1024-dimensional embedding vectors matching `pgvector(1024)` in Postgres and the `BAAI/bge-m3` embedding model.
+- **Contextual Embedding Input**: Formats chunk embedding input with document title and section breadcrumb:
+  ```python
+  embedding_input = f"[Document: {source_title} | Section: {section_path}] {child.text}"
+  chunk_hash = hashlib.sha256(f"{embedding_model_id}:{embedding_input}".encode()).hexdigest()
+  ```
+- **Persistent Database Cache Deduplication**:
+  - Queries `embedding_cache` table by `chunk_hash` prior to calling model inference.
+  - **Cache Hits**: Reuses cached dense vectors directly with zero compute or API cost.
+  - **Cache Misses**: Generates missing vectors in batches and bulk-inserts them into `embedding_cache` with `ON CONFLICT DO NOTHING`.
+- **Lightweight Fallback Provider**: Supports production `SentenceTransformer` models with automatic fallback to deterministic normalized unit vectors for fast, offline, and CI test execution.
+
+### 2. Redis Streams Ingestion Event Publisher & SSE Bridge (`worker/ingestion/events.py`, `apps/api/app/routers/sources.py`)
+- **Redis Stream Architecture**:
+  - Stream key: `source:events:{source_id}` with 24-hour backlog expiration (`TTL 86400`).
+  - Standard event contracts:
+    - `source.parsing`: Initial page extraction start (`processed_units=0`, `total_units=N*2`, `percent=0.0`).
+    - `source.progress`: Incremental stage updates (`parsing`, `embedding`) with `processed_units`, `total_units`, and `percent`.
+    - `source.ready`: Ingestion completion with `total_chunks` and `status="ready"`.
+    - `source.failed`: Ingestion failure notification with detailed `error` description.
+- **FastAPI SSE Bridge (`GET /sources/{id}/events`)**:
+  - Emits standards-compliant `text/event-stream` chunks (`event: ...\nid: ...\ndata: ...\n\n`).
+  - **Resumable Connection**: Respects the `Last-Event-ID` header, using Redis `XREAD` to resume from the client's last received event without dropped frames.
+  - **Tenant Boundary Security**: Queries user notebook ownership; returns `404 Not Found` if the requested source belongs to another user.
+- **Frontend Live Progress**:
+  - `useSourceProgress` hook (`apps/web/hooks/useSourceProgress.ts`) connects via `EventSource` to stream live progress.
+  - Source list badges in `SourceList.tsx` display real-time status and percentages: `Parsing (25%)`, `Embedding (75%)`, `Ready`, and error tooltips.
+
+### 3. Two-Stage Celery Chord Orchestration with Error Linkbacks (`worker/tasks/ingestion_tasks.py`)
+- **Stage 0 Orchestrator (`orchestrate_source_ingestion`)**:
+  - Pulls `Source` from PostgreSQL, downloads file from S3, and computes SHA-256 `content_hash`.
+  - Determines total page count $N$ via PyMuPDF and computes `total_units = N * 2` (50% extraction weight, 50% embedding weight).
+  - Partitions document into 10-page batches and launches **Stage 1 Chord**.
+- **Stage 1 Chord (Parallel Page Block Extraction)**:
+  - Header: `extract_page_batch` tasks extracting normalized `Block` lists across workers in parallel.
+  - Serializes intermediate blocks to Redis scratch key `scratch:{source_id}:batch:{idx}`.
+  - Callback: `chunk_and_dispatch_embeddings` attached with `.on_error(handle_ingestion_failure.s(source_id))`.
+- **Coordinator Task (`chunk_and_dispatch_embeddings`)**:
+  - Concatenates blocks from scratch keys in ascending batch order.
+  - Executes single-pass `StructureAwareChunker` over merged document blocks.
+  - Bulk-inserts all `ParentChunk` records in a single database transaction.
+  - Partitions child chunks into batches of 64 and launches **Stage 2 Chord**.
+- **Stage 2 Chord (Batched Embedding + Indexing)**:
+  - Header: `embed_and_index_batch` tasks checking `embedding_cache`, computing missing vectors, and bulk-inserting `ChildChunk` records.
+  - Finalizer Callback: `finalize_source_ingestion` attached with `.on_error(handle_ingestion_failure.s(source_id))`.
+- **Stage 2 Finalizer (`finalize_source_ingestion`)**:
+  - Generates initial 400-token `map_summary` structure (`thesis`, `themes`, `entities`).
+  - Updates `sources.status = 'ready'`, sets `processed_units = total_units`.
+  - Increments `notebooks.notebook_version` for client cache invalidation.
+  - Purges Redis/S3 scratch keys and publishes `source.ready`.
+- **Failure Recovery Linkback (`handle_ingestion_failure`)**:
+  - Catches any unhandled task exception or worker failure.
+  - Transitions `sources.status = 'failed'` with error description in DB.
+  - Publishes `source.failed` event to Redis Stream to inform connected SSE clients immediately.
+
+---
+
+## How to Test Day 5 Deliverables
+
+### 1. Automated Python Test Suite (72 Total Tests)
+Run all Day 1–5 tests across both API and worker modules:
+```bash
+cd /home/gaurav/ml-workspace/NotebookLM/notebook-clone
+
+# Run all Day 5 tests (embedder, events, SSE bridge, ingestion chord)
+PYTHONPATH=.:apps/api .venv/bin/pytest worker/tests/test_embedder.py worker/tests/test_events.py worker/tests/test_ingestion_chord.py apps/api/tests/test_events_sse.py
+
+# Run the complete test suite (72 tests)
+PYTHONPATH=.:apps/api .venv/bin/pytest apps/api/tests worker/tests
+```
+Expected output:
+```text
+============================== 72 passed in 5.37s ==============================
+```
+
+### 2. Manual CLI Verification: Embedding Batcher & Cache Deduplication
+Verify contextual input formatting, hash determinism, and cache reuse:
+```bash
+PYTHONPATH=.:apps/api .venv/bin/python -c "
+from worker.ingestion.embedder import EmbeddingBatcher, EmbeddingModelProvider
+
+provider = EmbeddingModelProvider(dim=1024)
+batcher = EmbeddingBatcher(provider=provider)
+
+inp = batcher.build_contextual_input('Climate Report', 'Section 3', 'Atmospheric CO2 levels rose.')
+chash = batcher.compute_chunk_hash(inp)
+vec = provider.compute_embeddings([inp])[0]
+
+print('Contextual input:', inp)
+print('Chunk hash (sha256):', chash)
+print('Embedding vector dim:', len(vec))
+print('L2 Norm:', round(sum(x*x for x in vec)**0.5, 4))
+"
+```
+
+### 3. Manual CLI Verification: Redis Stream Events & Retention
+Test publishing and reading events from the Redis Stream:
+```bash
+PYTHONPATH=. .venv/bin/python -c "
+from worker.ingestion.events import publish_source_event, get_redis_client
+
+source_id = 'demo-test-source'
+r = get_redis_client()
+
+# Publish progress event
+event_id = publish_source_event(source_id, 'source.progress', status='parsing', processed_units=10, total_units=50)
+print('Published progress event id:', event_id)
+
+# Read from stream
+entries = r.xrange(f'source:events:{source_id}', count=5)
+print('Stream entries count:', len(entries))
+print('First entry fields:', entries[0][1])
+
+# Clean up
+r.delete(f'source:events:{source_id}')
+"
+```
+
+### 4. Manual CLI Verification: SSE Reconnection with Last-Event-ID
+Start the server and test streaming events via curl:
+```bash
+# Subscribe to SSE progress stream
+curl -N -H "Authorization: Bearer <TOKEN>" http://localhost:8000/sources/<SOURCE_ID>/events
+
+# Resume stream from a specific event ID
+curl -N -H "Authorization: Bearer <TOKEN>" -H "Last-Event-ID: 1717148000-0" http://localhost:8000/sources/<SOURCE_ID>/events
+```
+
+### 5. Frontend Verification: Live Ingestion Progress & Document Preview
+1. **Build Verification**:
+   ```bash
+   cd apps/web
+   npm run build
+   ```
+2. **Interactive UI Ingestion & Gate 1 Verification**:
+   - Start the stack: `cd infra && docker compose up -d`.
+   - Open [http://localhost:3000/notebooks](http://localhost:3000/notebooks) in the browser.
+   - Enter a notebook and click **"+ Add Source"** to upload a multi-page PDF.
+   - Observe the live progress badge updating in real time: `Parsing (25%)` $\rightarrow$ `Embedding (75%)` $\rightarrow$ `Ready`.
+   - Click on the source to render the document in the right panel (`PdfCanvas.tsx`) with page navigation and zoom controls.

@@ -219,6 +219,10 @@ class ApiClient {
   async getSourceViewUrl(sourceId: string): Promise<SourceViewUrlResponse> {
     return this.request<SourceViewUrlResponse>(`/sources/${sourceId}/view-url`);
   }
+
+  getSourceEventsUrl(sourceId: string): string {
+    return `${API_BASE_URL}/sources/${sourceId}/events`;
+  }
 }
 
 export const api = new ApiClient();
