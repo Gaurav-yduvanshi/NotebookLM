@@ -1,0 +1,212 @@
+"""
+worker/tests/test_ingestion_chord.py
+====================================
+Tests for two-stage Celery chord document ingestion pipeline.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pymupdf
+import pytest
+
+from app.models.orm import Source
+from worker.ingestion.models import Block
+from worker.tasks.ingestion_tasks import (
+    chunk_and_dispatch_embeddings,
+    embed_and_index_batch,
+    extract_page_batch,
+    finalize_source_ingestion,
+    handle_ingestion_failure,
+)
+
+
+def create_sample_pdf_bytes() -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page(width=500, height=700)
+    page.insert_text((50, 50), "1. Introduction to Systems", fontsize=16)
+    page.insert_text((50, 100), "Distributed systems require fault-tolerant consensus.", fontsize=11)
+    page.insert_text((50, 130), "Paxos and Raft are standard consensus protocols.", fontsize=11)
+    b = doc.tobytes()
+    doc.close()
+    return b
+
+
+def test_handle_ingestion_failure() -> None:
+    """handle_ingestion_failure must mark source as failed in DB and publish event."""
+    with patch("worker.tasks.ingestion_tasks.mark_source_failed") as mock_mark, \
+         patch("worker.tasks.ingestion_tasks.publish_event") as mock_pub:
+        request_mock = MagicMock(id="task-12345")
+        exc = RuntimeError("Worker out of memory during PDF parse")
+
+        handle_ingestion_failure(request_mock, exc, "traceback_str", "source-uuid-1")
+
+        mock_mark.assert_called_once_with("source-uuid-1", error="Worker out of memory during PDF parse")
+        mock_pub.assert_called_once_with(
+            "source-uuid-1",
+            "source.failed",
+            error="Worker out of memory during PDF parse",
+        )
+
+
+def test_extract_page_batch_success() -> None:
+    """extract_page_batch extracts blocks, writes scratch JSON, and publishes progress."""
+    pdf_bytes = create_sample_pdf_bytes()
+    mock_source = MagicMock()
+    mock_source.storage_key = "some/key.pdf"
+
+    mock_redis = MagicMock()
+
+    with patch("worker.tasks.ingestion_tasks.run_async", return_value=mock_source), \
+         patch("worker.tasks.ingestion_tasks.download_s3_bytes", return_value=pdf_bytes), \
+         patch("worker.tasks.ingestion_tasks.get_redis_client", return_value=mock_redis), \
+         patch("worker.tasks.ingestion_tasks.increment_source_units", return_value=(5, 20)), \
+         patch("worker.tasks.ingestion_tasks.publish_event") as mock_pub:
+
+        scratch_key = extract_page_batch("source-uuid-1", 0, [1])
+
+        assert scratch_key == "scratch:source-uuid-1:batch:0"
+        mock_redis.set.assert_called_once()
+        args, kwargs = mock_redis.set.call_args
+        assert args[0] == "scratch:source-uuid-1:batch:0"
+        blocks_data = json.loads(args[1])
+        assert len(blocks_data) >= 2
+
+        mock_pub.assert_called_once_with(
+            "source-uuid-1",
+            "source.progress",
+            status="parsing",
+            processed_units=5,
+            total_units=20,
+            batch_idx=0,
+        )
+
+
+def test_chunk_and_dispatch_embeddings_coordinator() -> None:
+    """Coordinator loads scratch keys, chunks document, inserts parents, and dispatches Stage 2."""
+    mock_source = MagicMock()
+    mock_source.id = uuid.uuid4()
+    mock_source.notebook_id = uuid.uuid4()
+    mock_source.title = "Chord Doc"
+
+    blocks = [
+        Block(
+            text="1. Architecture",
+            kind="heading",
+            heading_path=["1. Architecture"],
+            page=1,
+            bbox=(0.1, 0.05, 0.5, 0.08),
+        ),
+        Block(
+            text="Distributed systems rely on replicated logs for total order broadcast.",
+            kind="paragraph",
+            heading_path=["1. Architecture"],
+            page=1,
+            bbox=(0.1, 0.1, 0.9, 0.3),
+        ),
+    ]
+    raw_json = json.dumps([b.to_dict() for b in blocks])
+
+    mock_redis = MagicMock()
+    mock_redis.get.return_value = raw_json
+
+    def fake_run_async(coro):
+        try:
+            coro.close()
+        except Exception:
+            pass
+        return mock_source
+
+    with patch("worker.tasks.ingestion_tasks.run_async", side_effect=fake_run_async), \
+         patch("worker.tasks.ingestion_tasks.get_redis_client", return_value=mock_redis), \
+         patch("worker.tasks.ingestion_tasks.chord") as mock_chord:
+        mock_chord_inst = MagicMock()
+        mock_chord.return_value = mock_chord_inst
+
+        chunk_and_dispatch_embeddings([f"scratch:{mock_source.id}:batch:0"], str(mock_source.id))
+
+        # Check chord was dispatched with header and finalizer
+        mock_chord.assert_called_once()
+        mock_chord_inst.apply_async.assert_called_once()
+
+
+def test_embed_and_index_batch_execution() -> None:
+    """embed_and_index_batch embeds child batch and updates progress units."""
+    mock_source = MagicMock()
+    mock_source.id = uuid.uuid4()
+    mock_source.notebook_id = uuid.uuid4()
+    mock_source.title = "Embedding Doc"
+
+    child_batch = [
+        {
+            "id": str(uuid.uuid4()),
+            "parent_id": str(uuid.uuid4()),
+            "ordinal": 0,
+            "text": "First child chunk text.",
+            "section_path": "Intro",
+            "page_number": 1,
+            "bboxes": [{"page": 1, "rect": [0.1, 0.1, 0.8, 0.2]}],
+            "char_start": 0,
+            "char_end": 23,
+            "chunk_hash": "mock_chunk_hash_1",
+            "embedding_input": "[Document: Test | Section: Intro] First child chunk text.",
+        }
+    ]
+
+    def fake_run_async(coro):
+        try:
+            coro.close()
+        except Exception:
+            pass
+        return mock_source
+
+    with patch("worker.tasks.ingestion_tasks.run_async", side_effect=fake_run_async), \
+         patch("worker.tasks.ingestion_tasks.increment_source_units", return_value=(1, 10)), \
+         patch("worker.tasks.ingestion_tasks.publish_event") as mock_pub:
+
+        indexed_count = embed_and_index_batch(str(mock_source.id), child_batch)
+        assert indexed_count == 1
+
+        mock_pub.assert_called_once_with(
+            str(mock_source.id),
+            "source.progress",
+            status="embedding",
+            processed_units=1,
+            total_units=10,
+        )
+
+
+def test_finalize_source_ingestion_execution() -> None:
+    """finalize_source_ingestion marks ready, cleans up scratch keys, and publishes event."""
+    source_id = str(uuid.uuid4())
+    mock_source = MagicMock()
+    mock_source.id = uuid.UUID(source_id)
+    mock_source.notebook_id = uuid.uuid4()
+    mock_source.title = "Final Document"
+    mock_source.total_units = 10
+
+    mock_redis = MagicMock()
+    mock_redis.keys.return_value = [f"scratch:{source_id}:batch:0"]
+
+    def fake_run_async(coro):
+        try:
+            coro.close()
+        except Exception:
+            pass
+        return mock_source
+
+    with patch("worker.tasks.ingestion_tasks.run_async", side_effect=fake_run_async), \
+         patch("worker.tasks.ingestion_tasks.get_redis_client", return_value=mock_redis), \
+         patch("worker.tasks.ingestion_tasks.publish_event") as mock_pub:
+
+        finalize_source_ingestion([5, 5], source_id)
+
+        mock_redis.delete.assert_called_once_with(f"scratch:{source_id}:batch:0")
+        mock_pub.assert_called_once_with(
+            source_id,
+            "source.ready",
+            status="ready",
+            total_chunks=10,
+        )
