@@ -49,7 +49,7 @@ export default function NotebookWorkspacePage() {
     fetchData();
   }, [fetchData]);
 
-  const handleRefreshSources = async () => {
+  const handleRefreshSources = useCallback(async () => {
     if (!id) return;
     try {
       const updatedSources = await api.getSources(id);
@@ -57,7 +57,7 @@ export default function NotebookWorkspacePage() {
     } catch (err) {
       console.error("Failed to refresh sources:", err);
     }
-  };
+  }, [id]);
 
   const handleRenameNotebook = async (newTitle: string) => {
     if (!id || !notebook) return;

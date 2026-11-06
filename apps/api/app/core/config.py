@@ -28,8 +28,9 @@ class Settings(BaseSettings):
         default="postgresql+asyncpg://postgres:secretpassword@localhost:5432/notebooklm"
     )
 
-    # ── Redis ────────────────────────────────────────────────────────────────
+    # ── Redis & Celery ───────────────────────────────────────────────────────
     REDIS_URL: str = "redis://localhost:6379/0"
+    CELERY_BROKER_URL: str = "redis://localhost:6379/1"
 
     # ── MinIO / S3 ───────────────────────────────────────────────────────────
     S3_ENDPOINT_URL: str = "http://localhost:9000"

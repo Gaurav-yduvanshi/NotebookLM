@@ -34,6 +34,9 @@ log = structlog.get_logger(__name__)
 DEFAULT_EMBEDDING_MODEL_ID = os.getenv("EMBEDDING_MODEL_ID", "BAAI/bge-m3")
 DEFAULT_EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "1024"))
 
+# Process-level singleton cache so worker child processes don't reload model weights per task
+_PROCESS_MODEL_CACHE: dict[str, Any] = {}
+
 
 class EmbeddingModelProvider:
     """Provider for computing dense text embeddings."""
@@ -45,16 +48,24 @@ class EmbeddingModelProvider:
         self._model_load_attempted = False
 
     def _get_sentence_transformer(self) -> Any:
-        """Lazily load SentenceTransformer model if available."""
+        """Lazily load SentenceTransformer model if available with process-level caching."""
+        if self.model_id in _PROCESS_MODEL_CACHE:
+            return _PROCESS_MODEL_CACHE[self.model_id]
+
         if self._model_load_attempted:
             return self._model
 
         self._model_load_attempted = True
         try:
+            import torch
+            cpu_threads = max(1, min(4, (os.cpu_count() or 4) // 2))
+            torch.set_num_threads(cpu_threads)
             from sentence_transformers import SentenceTransformer  # type: ignore[import]
             # Load model; in development or test, allow falling back to synthetic if offline
             log.info("loading_sentence_transformer", model=self.model_id)
-            self._model = SentenceTransformer(self.model_id, device="cpu")
+            model = SentenceTransformer(self.model_id, device="cpu")
+            _PROCESS_MODEL_CACHE[self.model_id] = model
+            self._model = model
             log.info("sentence_transformer_loaded", model=self.model_id)
         except Exception as exc:
             log.warning(
@@ -63,6 +74,7 @@ class EmbeddingModelProvider:
                 model=self.model_id,
             )
             self._model = None
+            _PROCESS_MODEL_CACHE[self.model_id] = None
 
         return self._model
 
@@ -219,18 +231,19 @@ class EmbeddingBatcher:
                 for chash, vec in zip(missing_hashes, computed_vectors, strict=False)
             ]
 
-            # Upsert into embedding_cache
+            # Upsert into embedding_cache with savepoint isolation
             try:
-                insert_stmt = pg_insert(EmbeddingCache).values(cache_records)
-                upsert_stmt = insert_stmt.on_conflict_do_nothing(index_elements=["chunk_hash"])
-                await db.execute(upsert_stmt)
-                await db.flush()
-            except Exception as exc:
-                # If database dialect doesn't support pg_insert (e.g. SQLite in unit tests), use standard add
-                try:
-                    for rec in cache_records:
-                        db.add(EmbeddingCache(**rec))
+                async with db.begin_nested():
+                    insert_stmt = pg_insert(EmbeddingCache).values(cache_records)
+                    upsert_stmt = insert_stmt.on_conflict_do_nothing(index_elements=["chunk_hash"])
+                    await db.execute(upsert_stmt)
                     await db.flush()
+            except Exception as exc:
+                try:
+                    async with db.begin_nested():
+                        for rec in cache_records:
+                            db.add(EmbeddingCache(**rec))
+                        await db.flush()
                 except Exception as inner_exc:
                     log.warning("embedding_cache_insert_skipped", error=str(inner_exc))
 

@@ -153,6 +153,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:-secretpassword}@db:5432/notebooklm
       # Redis
       REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
       # MinIO / S3
       S3_ENDPOINT_URL: http://minio:9000
       S3_PUBLIC_ENDPOINT_URL: http://localhost:9000
@@ -222,6 +223,7 @@ services:
       COHERE_API_KEY: ${COHERE_API_KEY:-}
       APP_ENV: development
       LOG_LEVEL: INFO
+    command: celery -A worker.celery_app worker --loglevel=info --queues=ingest_io,studio_tts --concurrency=2 --max-tasks-per-child=200
     volumes:
       - ./worker:/app/worker:ro
       - ./apps/api/app/core:/app/app/core:ro
@@ -232,7 +234,7 @@ services:
       resources:
         limits:
           cpus: "2.0"
-          memory: 4G
+          memory: 6G
 
   # ── Celery Worker — ML/GPU (heavy) ────────────────────────────────────────
   worker-ml:

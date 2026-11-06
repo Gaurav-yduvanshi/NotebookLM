@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import os
+import time
 import uuid
 from typing import Any, Coroutine
 
@@ -176,6 +177,12 @@ def handle_ingestion_failure(request: Any, exc: Exception, traceback: str, sourc
     )
     mark_source_failed(source_id, error=error_msg)
     publish_event(source_id, "source.failed", error=error_msg)
+    try:
+        local_path = f"/tmp/{source_id}.pdf"
+        if os.path.exists(local_path):
+            os.remove(local_path)
+    except Exception:
+        pass
 
 
 # ── Stage 0: Orchestrator ─────────────────────────────────────────────────────
@@ -191,6 +198,14 @@ def orchestrate_source_ingestion(source_id: str) -> None:
     log.info("orchestrate_source_ingestion.start", source_id=source_id)
 
     source = run_async(_async_get_source(source_id))
+    if not source:
+        # Retry with short delays to account for any async database commit lag
+        for _ in range(4):
+            time.sleep(0.5)
+            source = run_async(_async_get_source(source_id))
+            if source:
+                break
+
     if not source:
         log.error("source_not_found", source_id=source_id)
         mark_source_failed(source_id, "Source record not found in database")
@@ -213,6 +228,14 @@ def orchestrate_source_ingestion(source_id: str) -> None:
 
     # Compute content hash
     content_hash = hashlib.sha256(raw_bytes).hexdigest()
+
+    # Cache raw file to /tmp for fast zero-copy memory-mapped parsing by chord workers
+    local_tmp_path = f"/tmp/{source_id}.pdf"
+    try:
+        with open(local_tmp_path, "wb") as f:
+            f.write(raw_bytes)
+    except Exception as exc:
+        log.warning("local_tmp_cache_write_failed", error=str(exc))
 
     # Detect page count
     total_pages = 1
@@ -292,9 +315,17 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
     if not source or not source.storage_key:
         raise ValueError(f"Source {source_id} missing storage key")
 
-    raw_bytes = download_s3_bytes(source.storage_key)
+    local_path = f"/tmp/{source_id}.pdf"
+    if not os.path.exists(local_path):
+        raw_bytes = download_s3_bytes(source.storage_key)
+        try:
+            with open(local_path, "wb") as f:
+                f.write(raw_bytes)
+        except Exception:
+            pass
+
     parser = PyMuPDFParser()
-    blocks = parser.parse(raw_bytes, pages=pages)
+    blocks = parser.parse(local_path if os.path.exists(local_path) else raw_bytes, pages=pages)
 
     scratch_key = f"scratch:{source_id}:batch:{batch_idx}"
     blocks_payload = json.dumps([b.to_dict() for b in blocks])
@@ -369,13 +400,15 @@ def chunk_and_dispatch_embeddings(scratch_keys: list[str], source_id: str) -> No
     async def _insert_parents() -> None:
         async with AsyncSessionLocal() as session:
             for p in parent_chunks:
+                clean_text = p.text.replace("\x00", "") if p.text else ""
+                clean_sec = p.section_path.replace("\x00", "") if p.section_path else None
                 record = ParentChunk(
                     id=uuid.UUID(p.id),
                     source_id=uuid.UUID(source_id),
                     notebook_id=source.notebook_id,
                     ordinal=p.ordinal,
-                    text=p.text,
-                    section_path=p.section_path,
+                    text=clean_text,
+                    section_path=clean_sec,
                     page_start=p.page_start,
                     page_end=p.page_end,
                     token_count=p.token_count,
@@ -442,14 +475,16 @@ def embed_and_index_batch(self: Any, source_id: str, child_batch: list[dict]) ->
             for c in child_batch:
                 chash = c["chunk_hash"]
                 vector = embeddings_map.get(chash)
+                c_text = (c.get("text") or "").replace("\x00", "")
+                c_sec = (c.get("section_path") or "").replace("\x00", "") if c.get("section_path") else None
                 record = ChildChunk(
                     id=uuid.UUID(c["id"]),
                     parent_id=uuid.UUID(c["parent_id"]),
                     source_id=uuid.UUID(source_id),
                     notebook_id=source.notebook_id,
                     ordinal=c["ordinal"],
-                    section_path=c.get("section_path"),
-                    text=c["text"],
+                    section_path=c_sec,
+                    text=c_text,
                     embedding=vector,
                     embedding_model_id=batcher.model_id,
                     page_number=c.get("page_number"),
@@ -539,4 +574,10 @@ def finalize_source_ingestion(batch_counts: list[int], source_id: str) -> None:
         log.warning("scratch_cleanup_failed", error=str(exc))
 
     publish_event(source_id, "source.ready", status="ready", total_chunks=total_chunks)
+    try:
+        local_path = f"/tmp/{source_id}.pdf"
+        if os.path.exists(local_path):
+            os.remove(local_path)
+    except Exception:
+        pass
     log.info("finalize_source_ingestion.done", source_id=source_id, total_chunks=total_chunks)

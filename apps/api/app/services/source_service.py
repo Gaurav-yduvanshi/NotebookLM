@@ -166,13 +166,23 @@ async def confirm_source_upload(
             source.type = "url"
 
     source.status = "queued"
-    await db.flush()
+    await db.commit()
     await db.refresh(source)
 
-    # Dispatch Celery background ingestion task
+    # Dispatch Celery background ingestion task via Celery client without importing worker
     try:
-        from worker.tasks.ingestion_tasks import orchestrate_source_ingestion
-        orchestrate_source_ingestion.delay(str(source.id))
+        from celery import Celery
+
+        broker_url = (
+            getattr(settings, "CELERY_BROKER_URL", None)
+            or settings.REDIS_URL.replace("/0", "/1")
+        )
+        celery_client = Celery("notebook_clone", broker=broker_url)
+        celery_client.send_task(
+            "worker.tasks.ingestion_tasks.orchestrate_source_ingestion",
+            args=[str(source.id)],
+            queue="ingest_io",
+        )
         log.info("ingestion_task_dispatched", source_id=str(source.id))
     except Exception as exc:
         # Don't fail the HTTP request if Celery broker is temporarily unreachable
