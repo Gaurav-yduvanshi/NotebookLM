@@ -5,11 +5,17 @@ Source endpoints: confirmation, status retrieval, deletion, and presigned view U
 """
 from __future__ import annotations
 
+import json
 import uuid
+from typing import AsyncGenerator
+
+import redis.asyncio as aioredis
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.models.orm import User
@@ -89,4 +95,90 @@ async def get_view_url(
     db: AsyncSession = Depends(get_db),
 ) -> SourceViewUrlResponse:
     return await get_source_view_url(db=db, source_id=id, user_id=current_user.id)
+
+
+@router.get(
+    "/{id}/events",
+    summary="Resumable Server-Sent Events (SSE) stream for document ingestion progress",
+    response_class=StreamingResponse,
+)
+async def stream_source_events(
+    id: uuid.UUID,
+    request: Request,
+    last_event_id: str | None = Header(None, alias="Last-Event-ID"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    """
+    Stream live ingestion progress from Redis Stream `source:events:{source_id}`.
+    Supports resuming interrupted streams via the `Last-Event-ID` header.
+    """
+    # 1. Enforce strict tenant boundary
+    source = await get_user_source(db=db, source_id=id, user_id=current_user.id)
+
+    async def event_generator() -> AsyncGenerator[str, None]:
+        stream_key = f"source:events:{id}"
+        current_id = last_event_id or "0-0"
+        redis_client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+
+        try:
+            # Check if source is already completed or failed before streaming
+            if source.status == "ready" and current_id == "0-0":
+                yield f"event: source.ready\nid: 0-0\ndata: {json.dumps({'source_id': str(id), 'status': 'ready'})}\n\n"
+                return
+            elif source.status == "failed" and current_id == "0-0":
+                yield f"event: source.failed\nid: 0-0\ndata: {json.dumps({'source_id': str(id), 'status': 'failed', 'error': source.error})}\n\n"
+                return
+
+            while True:
+                if await request.is_disconnected():
+                    log.info("sse_client_disconnected", source_id=str(id))
+                    break
+
+                # Read from Redis stream with 2-second block timeout
+                try:
+                    entries = await redis_client.xread(
+                        {stream_key: current_id},
+                        count=50,
+                        block=2000,
+                    )
+                except Exception as exc:
+                    log.warning("redis_xread_error", error=str(exc), source_id=str(id))
+                    await request.is_disconnected()
+                    break
+
+                if not entries:
+                    # Send periodic keepalive comment to prevent proxy timeouts
+                    yield ": keepalive\n\n"
+                    continue
+
+                terminal_event_received = False
+                for _, messages in entries:
+                    for msg_id, fields in messages:
+                        current_id = msg_id
+                        event_name = fields.get("event", "source.progress")
+                        data_payload = fields.get("data", "{}")
+
+                        yield f"event: {event_name}\nid: {msg_id}\ndata: {data_payload}\n\n"
+
+                        if event_name in ("source.ready", "source.failed"):
+                            terminal_event_received = True
+                            break
+                    if terminal_event_received:
+                        break
+
+                if terminal_event_received:
+                    break
+        finally:
+            await redis_client.aclose()
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
