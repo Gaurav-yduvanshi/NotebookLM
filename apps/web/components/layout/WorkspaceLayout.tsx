@@ -60,9 +60,25 @@ export function WorkspaceLayout({
 
   // Chat state
   const [question, setQuestion] = useState("");
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [isStreaming, setIsStreaming] = useState(false);
   const [messages, setMessages] = useState<
     Array<{ id: string; role: "user" | "assistant"; content: string }>
   >([]);
+
+  // Load prior messages if any exist
+  React.useEffect(() => {
+    api.getMessages(notebook.id)
+      .then((msgs) => {
+        if (msgs && msgs.length > 0) {
+          setMessages(msgs.map((m) => ({ id: m.id, role: m.role, content: m.content })));
+          if (msgs[0].conversation_id) {
+            setConversationId(msgs[0].conversation_id);
+          }
+        }
+      })
+      .catch((e) => console.debug("No prior messages loaded:", e));
+  }, [notebook.id]);
 
   // Live sources state with active SSE stream bindings
   const [liveSources, setLiveSources] = useState<Source[]>(sources);
@@ -198,21 +214,72 @@ export function WorkspaceLayout({
     if (!rightOpen) setRightOpen(true);
   };
 
-  const handleSendMessage = (e?: React.FormEvent) => {
+  const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!question.trim()) return;
+    if (!question.trim() || isStreaming) return;
 
     const userText = question.trim();
+    const tempUserId = `user-${Date.now()}`;
+    const tempAssistantId = `assistant-${Date.now()}`;
+
     setMessages((prev) => [
       ...prev,
-      { id: Date.now().toString(), role: "user", content: userText },
-      {
-        id: (Date.now() + 1).toString(),
-        role: "assistant",
-        content: `Grounded synthesis for your ${selectedSourceIds.size} selected sources will stream here when Phase 2 ingestion & vector retrieval runs.`,
-      },
+      { id: tempUserId, role: "user", content: userText },
+      { id: tempAssistantId, role: "assistant", content: "" },
     ]);
     setQuestion("");
+    setIsStreaming(true);
+
+    try {
+      await api.streamChat(
+        notebook.id,
+        {
+          question: userText,
+          conversation_id: conversationId || undefined,
+          source_ids: Array.from(selectedSourceIds),
+        },
+        {
+          onStreamStart: (data) => {
+            if (data.conversation_id) {
+              setConversationId(data.conversation_id);
+            }
+            if (data.message_id) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === tempAssistantId ? { ...m, id: data.message_id } : m
+                )
+              );
+            }
+          },
+          onToken: (token) => {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId || (m.role === "assistant" && m === prev[prev.length - 1])
+                  ? { ...m, content: m.content + token }
+                  : m
+              )
+            );
+          },
+          onDone: () => {
+            setIsStreaming(false);
+          },
+          onError: (err) => {
+            console.error("Chat streaming error:", err);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId && !m.content
+                  ? { ...m, content: "An error occurred while streaming the answer." }
+                  : m
+              )
+            );
+            setIsStreaming(false);
+          },
+        }
+      );
+    } catch (err) {
+      console.error("Failed to start chat stream:", err);
+      setIsStreaming(false);
+    }
   };
 
   const starterPrompts = [
@@ -364,7 +431,11 @@ export function WorkspaceLayout({
                             : "bg-white/[0.03] border border-white/[0.08] text-slate-200"
                         }`}
                       >
-                        {m.content}
+                        {m.content ? (
+                          m.content
+                        ) : isStreaming ? (
+                          <span className="inline-block w-1.5 h-3 bg-blue-400 animate-pulse align-middle" />
+                        ) : null}
                       </div>
                     </div>
                   ))}
@@ -381,18 +452,21 @@ export function WorkspaceLayout({
             >
               <input
                 type="text"
+                disabled={isStreaming}
                 placeholder={
-                  selectedSourceIds.size > 0
+                  isStreaming
+                    ? "Synthesizing grounded answer..."
+                    : selectedSourceIds.size > 0
                     ? `Ask anything grounded in ${selectedSourceIds.size} sources...`
                     : "Select at least one source to ground your answer..."
                 }
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
-                className="flex-1 bg-transparent px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 outline-none"
+                className="flex-1 bg-transparent px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 outline-none disabled:opacity-60"
               />
               <button
                 type="submit"
-                disabled={!question.trim()}
+                disabled={!question.trim() || isStreaming}
                 className="p-2 bg-blue-600 hover:bg-blue-500 disabled:bg-white/[0.04] text-white disabled:text-slate-600 rounded-lg transition-colors flex-shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
