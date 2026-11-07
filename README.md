@@ -133,11 +133,22 @@ open http://localhost:3000
 ### Day 6 — Provider-Agnostic LLM Gateway
 
 The API service exposes `app.llm.gateway.LLMGateway.complete()` as a shared async
-interface for OpenAI Chat Completions, Cohere Chat v2, and Ollama `/api/chat`.
-Choose a provider with `LLM_PROVIDER`, select its model with `LLM_MODEL`, and set
-the corresponding API key (`OPENAI_API_KEY` or `COHERE_API_KEY`). Ollama uses
-`OLLAMA_BASE_URL` and does not require an API key. Configuration is listed in
-`.env.example`.
+interface for NVIDIA NIM, OpenAI Chat Completions, Cohere Chat v2, and Ollama
+`/api/chat`. NVIDIA Nemotron is the configured default. Set `NVIDIA_API_KEY` and
+the NVIDIA model ID in `LLM_MODEL`; the NIM base URL defaults to
+`https://integrate.api.nvidia.com/v1`. OpenAI, Cohere, and Ollama remain selectable
+through `LLM_PROVIDER`. Configuration is listed in `.env.example`.
+
+NVIDIA's model page demonstrates the OpenAI-compatible
+`/v1/chat/completions` API and the model ID
+`nvidia/nemotron-3.5-super-vl-120b-a12b`. The adapter uses the documented
+sampling defaults (temperature `1.0`, top-p `0.95`, max tokens `16384`, seed `42`)
+and `chat_template_kwargs.enable_thinking=true`; these are configurable through
+the `NVIDIA_*` environment variables. It also forwards OpenAI-style text, image,
+and video message content and extracts reported usage counts. The provider page
+does not specify a price for NVIDIA's endpoint, so cost is marked unknown until an
+explicit rate is configured. NVIDIA API Trial data may be logged for security and
+service improvement; do not send confidential or personal data to the trial API.
 
 Each response includes normalized input/output/total token counts and an estimated
 USD cost. Provider-reported token counts are preferred; if omitted, the gateway
@@ -162,21 +173,20 @@ fallback, cost calculation and unknown prices, cumulative totals, missing-key
 validation, and retry versus non-retryable HTTP errors. Run the entire API test
 suite with `pytest -v` from `apps/api`.
 
-#### Live provider smoke test
+#### Live NVIDIA NIM smoke test
 
-Set `LLM_PROVIDER`, `LLM_MODEL`, and the appropriate provider key in `.env`, then
-run this from `notebook-clone/apps/api` (replace the values with a model available
-to your provider):
+Set `NVIDIA_API_KEY` in the project `.env`, then run this from
+`notebook-clone/apps/api`:
 
 ```bash
 set -a; source ../../.env; set +a
 PYTHONPATH=. python -c 'import asyncio; from app.llm.gateway import LLMGateway; r=asyncio.run(LLMGateway().complete([{"role":"user","content":"Reply with OK."}], max_tokens=8)); print(r.text); print(r.usage)'
 ```
 
-For Ollama, start the local Ollama service and pull the selected model first, then
-set `LLM_PROVIDER=ollama`, `LLM_MODEL` (for example `llama3.1`), and ensure
-`OLLAMA_BASE_URL` is reachable from the API process. No cost is charged for local
-Ollama inference.
+The same gateway continues to support OpenAI and Cohere by setting their provider
+name and API key. For Ollama, start the local service, pull the selected model,
+set `LLM_PROVIDER=ollama`, and ensure `OLLAMA_BASE_URL` is reachable from the API
+process. No cost is charged for local Ollama inference.
 
 ### 1. Automated Backend Tests (Pytest)
 

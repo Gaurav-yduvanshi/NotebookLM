@@ -56,10 +56,17 @@ class Settings(BaseSettings):
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
     # ── LLM Providers ────────────────────────────────────────────────────────
-    LLM_PROVIDER: Literal["openai", "cohere", "ollama"] = "openai"
-    LLM_MODEL: str = "gpt-4o-mini"
+    LLM_PROVIDER: Literal["nvidia", "openai", "cohere", "ollama"] = "nvidia"
+    LLM_MODEL: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
     LLM_TIMEOUT_SECONDS: float = 60.0
     LLM_MAX_RETRIES: int = 3
+    NVIDIA_API_KEY: str = ""
+    NVIDIA_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
+    NVIDIA_MAX_TOKENS: int = 16384
+    NVIDIA_TEMPERATURE: float = 1.0
+    NVIDIA_TOP_P: float = 0.95
+    NVIDIA_SEED: int = 42
+    NVIDIA_ENABLE_THINKING: bool = True
     OPENAI_API_KEY: str = ""
     COHERE_API_KEY: str = ""
     OLLAMA_BASE_URL: str = "http://localhost:11434"

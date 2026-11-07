@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 import httpx
 import tiktoken
@@ -12,11 +12,12 @@ import tiktoken
 from app.core.config import Settings, settings
 from app.llm.providers.base import ChatProvider, ProviderReply
 from app.llm.providers.cohere import CohereProvider
+from app.llm.providers.nvidia import NvidiaProvider
 from app.llm.providers.ollama import OllamaProvider
 from app.llm.providers.openai import OpenAIProvider
 
 logger = logging.getLogger(__name__)
-ProviderName = Literal["openai", "cohere", "ollama"]
+ProviderName = Literal["nvidia", "openai", "cohere", "ollama"]
 
 # USD per million tokens. These are estimates; provider pricing changes over time.
 _DEFAULT_PRICING: dict[tuple[str, str], tuple[float, float]] = {
@@ -96,6 +97,16 @@ class LLMGateway:
         self._adapter = adapter or self._make_adapter()
 
     def _make_adapter(self) -> ChatProvider:
+        if self.provider_name == "nvidia":
+            if not self.config.NVIDIA_API_KEY:
+                raise ValueError("NVIDIA_API_KEY is required when LLM_PROVIDER=nvidia")
+            return NvidiaProvider(
+                self.config.NVIDIA_API_KEY,
+                self.config.NVIDIA_BASE_URL,
+                top_p=self.config.NVIDIA_TOP_P,
+                seed=self.config.NVIDIA_SEED,
+                enable_thinking=self.config.NVIDIA_ENABLE_THINKING,
+            )
         if self.provider_name == "openai":
             if not self.config.OPENAI_API_KEY:
                 raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
@@ -110,14 +121,22 @@ class LLMGateway:
 
     async def complete(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         *,
-        temperature: float = 0.2,
-        max_tokens: int = 1024,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
     ) -> LLMResponse:
         """Generate one non-streaming response and record usage/cost."""
         if not messages:
             raise ValueError("messages must contain at least one message")
+        if temperature is None:
+            temperature = (
+                self.config.NVIDIA_TEMPERATURE if self.provider_name == "nvidia" else 0.2
+            )
+        if max_tokens is None:
+            max_tokens = (
+                self.config.NVIDIA_MAX_TOKENS if self.provider_name == "nvidia" else 1024
+            )
         if max_tokens <= 0:
             raise ValueError("max_tokens must be greater than zero")
         for message in messages:
@@ -156,7 +175,7 @@ class LLMGateway:
         self,
         client: httpx.AsyncClient,
         *,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         temperature: float,
         max_tokens: int,
     ) -> ProviderReply:
@@ -187,7 +206,7 @@ class LLMGateway:
                 await asyncio.sleep(self.retry_base_seconds * (2**attempt))
         raise RuntimeError("LLM retry loop exited unexpectedly")
 
-    def _account_usage(self, messages: list[dict[str, str]], reply: ProviderReply) -> TokenUsage:
+    def _account_usage(self, messages: list[dict[str, Any]], reply: ProviderReply) -> TokenUsage:
         estimated = reply.input_tokens is None or reply.output_tokens is None
         input_tokens = (
             reply.input_tokens if reply.input_tokens is not None else self._count_messages(messages)
@@ -214,10 +233,25 @@ class LLMGateway:
             pricing_known=pricing_known,
         )
 
-    def _count_messages(self, messages: list[dict[str, str]]) -> int:
-        # Include role overhead conservatively; this is a fallback, not provider billing.
-        return sum(self._count_text(message["role"]) + self._count_text(message["content"]) + 3
-                   for message in messages)
+    def _count_messages(self, messages: list[dict[str, Any]]) -> int:
+        # Multimodal payload tokens cannot be inferred locally; count available text only.
+        return sum(
+            self._count_text(str(message["role"]))
+            + self._count_content(message["content"])
+            + 3
+            for message in messages
+        )
+
+    def _count_content(self, content: Any) -> int:
+        if isinstance(content, str):
+            return self._count_text(content)
+        if isinstance(content, list):
+            return sum(
+                self._count_text(str(part.get("text", "")))
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+        return 0
 
     def _count_text(self, text: str) -> int:
         try:

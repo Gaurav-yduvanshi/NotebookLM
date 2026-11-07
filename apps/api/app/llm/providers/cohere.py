@@ -1,6 +1,8 @@
 """Cohere Chat API v2 adapter."""
 from __future__ import annotations
 
+from typing import Any
+
 import httpx
 
 from app.llm.providers.base import ProviderReply
@@ -18,7 +20,7 @@ class CohereProvider:
         client: httpx.AsyncClient,
         *,
         model: str,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         temperature: float,
         max_tokens: int,
     ) -> ProviderReply:

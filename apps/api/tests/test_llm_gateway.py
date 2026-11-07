@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
@@ -194,6 +196,63 @@ async def test_gateway_does_not_retry_non_retryable_client_errors() -> None:
         await gateway.complete([{"role": "user", "content": "Question"}])
 
     assert attempts == 1
+
+
+async def test_nvidia_nim_uses_documented_endpoint_defaults_and_vision_content() -> None:
+    model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "Read the text in this image."},
+                {
+                    "type": "image_url",
+                    "image_url": {"url": "https://example.test/diagram.png"},
+                },
+            ],
+        }
+    ]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url == "https://integrate.api.nvidia.com/v1/chat/completions"
+        assert request.headers["Authorization"] == "Bearer nvidia-test-key"
+        payload = json.loads(request.content)
+        assert payload["model"] == model
+        assert payload["messages"] == messages
+        assert payload["temperature"] == 1.0
+        assert payload["top_p"] == 0.95
+        assert payload["max_tokens"] == 16384
+        assert payload["seed"] == 42
+        assert payload["parallel_tool_calls"] is True
+        assert payload["chat_template_kwargs"] == {"enable_thinking": True}
+        assert payload["stream"] is False
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "The diagram shows a network."}}],
+                "usage": {"prompt_tokens": 240, "completion_tokens": 9},
+            },
+        )
+
+    gateway = LLMGateway(
+        config=Settings(NVIDIA_API_KEY="nvidia-test-key", LLM_MAX_RETRIES=0),
+        http_transport=httpx.MockTransport(respond),
+    )
+    result = await gateway.complete(messages)
+
+    assert result.provider == "nvidia"
+    assert result.model == model
+    assert result.text == "The diagram shows a network."
+    assert result.usage.input_tokens == 240
+    assert result.usage.output_tokens == 9
+    assert result.usage.pricing_known is False
+
+
+def test_nvidia_is_default_and_requires_api_key() -> None:
+    assert Settings().LLM_PROVIDER == "nvidia"
+    assert Settings().LLM_MODEL == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    with pytest.raises(ValueError, match="NVIDIA_API_KEY"):
+        LLMGateway(config=Settings(NVIDIA_API_KEY=""))
 
 
 def test_hosted_provider_requires_api_key_but_ollama_does_not() -> None:
