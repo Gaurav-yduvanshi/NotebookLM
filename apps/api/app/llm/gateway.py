@@ -8,7 +8,11 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import httpx
-import tiktoken
+
+try:
+    import tiktoken
+except ImportError:
+    tiktoken = None  # type: ignore[assignment]
 
 from app.core.config import Settings, settings
 from app.llm.providers.base import ChatProvider, ProviderReply, StreamChunk
@@ -368,11 +372,17 @@ class LLMGateway:
         return 0
 
     def _count_text(self, text: str) -> int:
-        try:
-            encoding = tiktoken.encoding_for_model(self.model)
-        except KeyError:
-            encoding = tiktoken.get_encoding("cl100k_base")
-        return len(encoding.encode(text))
+        if tiktoken is not None:
+            try:
+                try:
+                    encoding = tiktoken.encoding_for_model(self.model)
+                except KeyError:
+                    encoding = tiktoken.get_encoding("cl100k_base")
+                return len(encoding.encode(text))
+            except Exception:
+                pass
+        # Fallback character-based heuristic (~4 characters per token)
+        return max(1, len(text) // 4)
 
     @property
     def usage_totals(self) -> UsageTotals:
