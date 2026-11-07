@@ -35,7 +35,12 @@ RUN python3.12 -m pip install --upgrade pip && \
     # Async DB
     "sqlalchemy[asyncio]>=2.0" \
     "asyncpg>=0.29" \
+    "pgvector>=0.3" \
     "pydantic-settings>=2.3" \
+    # Dependencies imported while Celery loads the shared ingestion task module
+    "pymupdf>=1.24" \
+    "pdfplumber>=0.11" \
+    "tiktoken>=0.7" \
     # PaddleOCR — GPU build (falls back to CPU if CUDA unavailable)
     "paddlepaddle-gpu>=2.6; sys_platform=='linux'" \
     "paddleocr>=2.8" \
