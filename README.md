@@ -30,9 +30,10 @@ cd notebook-clone
 # 2. Create your environment file
 cp .env.example .env
 
-# 3. Start the infrastructure
-cd infra
-docker compose up --build -d
+# 3. Choose exactly one worker mode (CPU is the default)
+docker compose -f docker-compose.yml up --build -d
+# OR, on a host with NVIDIA Container Toolkit configured:
+# docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build -d
 
 # 4. Verify ParadeDB extensions
 docker compose exec db psql -U postgres -d notebooklm -c \
@@ -45,6 +46,38 @@ curl http://localhost:8000/health/ready
 # 6. Open the frontend
 open http://localhost:3000
 ```
+
+### Choose CPU or NVIDIA GPU for the ML worker
+
+The normal Compose configuration builds a CPU-only ML worker image based on
+`python:3.12-slim` with CPU PaddlePaddle. It does not need an NVIDIA driver or
+Container Toolkit:
+
+```bash
+docker compose -f docker-compose.yml up --build -d
+```
+
+To use an NVIDIA GPU, first install the host NVIDIA driver and NVIDIA Container
+Toolkit, and verify Docker can see the GPU with `docker run --rm --gpus all
+nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi`. Then start the GPU variant:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build -d
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml exec worker-ml nvidia-smi
+```
+
+The GPU override selects the CUDA/Paddle GPU image, sets `PADDLE_USE_GPU=1`, and
+reserves one NVIDIA device. `CUDA_VISIBLE_DEVICES` in `.env` chooses which GPU
+index is visible (default `0`). For CPU-only mode, use the base Compose file
+without the GPU override; it selects the CPU image and `PADDLE_USE_GPU=0`.
+Switching modes recreates the ML worker with the other image/configuration. To
+stop the stack, use `docker compose -f docker-compose.yml down` (add the GPU
+override to that command if the stack was started in GPU mode).
+
+The OCR task implementation is still marked TODO in `worker/tasks/ocr_tasks.py`;
+these variants prepare the correct CPU/GPU runtime and device access, but do not
+make the unfinished OCR task perform inference yet. The 4 GB RTX 3050 can also
+limit model size and concurrent workloads.
 
 ---
 
