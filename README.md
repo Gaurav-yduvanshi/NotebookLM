@@ -91,6 +91,7 @@ limit model size and concurrent workloads.
 | **Day 4** | Rotation-safe PyMuPDF parser, Markdown table extractor, structure chunker, `PdfCanvas.tsx` | ✅ Complete |
 | **Day 5** | Contextualized embedding batcher, two-stage Celery chord, Redis Streams SSE progress bridge | ✅ Complete |
 | **Day 6** | Provider-agnostic LLM gateway (OpenAI, Cohere, Ollama), retries, token and cost accounting | ✅ Complete |
+| **Day 7** | Filtered iterative HNSW vector search (`hnsw.iterative_scan = relaxed_order`), ParadeDB BM25 boolean pushdown, Reciprocal Rank Fusion ($k=60$) | ✅ Complete |
 | **Week 2** | Hybrid RAG (HNSW + BM25 + RRF), Cross-Encoder reranker, verified streaming chat | In progress |
 | **Week 3** | Multi-format ingestion (DOCX, PPTX, URL, YouTube, Whisper audio) + GPU OCR | Upcoming |
 | **Week 4** | Studio artifacts (Executive Summary, Study Guide, FAQ, Timeline) + Two-Host Podcast | Upcoming |
@@ -220,6 +221,77 @@ The same gateway continues to support OpenAI and Cohere by setting their provide
 name and API key. For Ollama, start the local service, pull the selected model,
 set `LLM_PROVIDER=ollama`, and ensure `OLLAMA_BASE_URL` is reachable from the API
 process. No cost is charged for local Ollama inference.
+
+### Day 7 — Filtered Hybrid Retrieval & RRF Fusion
+
+The API provides `app.rag.retrieval.HybridRetriever` for filtered, dual-index retrieval combining dense vector similarity and BM25 lexical ranking:
+1. **Iterative HNSW Vector Search**: Uses transaction-local `set_config('hnsw.iterative_scan', 'relaxed_order', true)` and `set_config('hnsw.ef_search', 100, true)` on `child_chunks.embedding` (`vector_cosine_ops`), preventing cross-connection setting leaks and ensuring high recall even under restrictive source-filtering predicates.
+2. **ParadeDB BM25 Lexical Search**: Leverages ParadeDB's native `paradedb.boolean` filter pushdown with ICU multilingual tokenization:
+   - Filters on `paradedb.term('notebook_id', CAST(:notebook_term AS text))`
+   - Selectively pushes down `paradedb.term_set('source_id', CAST(:source_terms AS text[]))`
+   - Parses lexical queries with `paradedb.parse(CAST(:query_text AS text))`
+   - Explicit SQL casts prevent PostgreSQL function overload ambiguity (`paradedb.term_set(unknown, unknown)`) under `asyncpg`.
+3. **Reciprocal Rank Fusion (RRF)**: Merges candidates using constant $k=60$:
+   $$\text{RRF Score} = \sum_{m \in \{\text{vector}, \text{bm25}\}} \frac{1}{60 + \text{rank}_m}$$
+   Each candidate returns diagnostics including `rrf_score`, `vector_distance`, `bm25_score`, `vector_rank`, and `bm25_rank`.
+4. **Selective Filtering & Fast-Paths**:
+   - `source_ids=None`: Retrieves across all sources within the specified notebook.
+   - `source_ids=[...]`: Restricts candidates to the designated sources.
+   - `source_ids=[]`: Fast return of empty results without issuing database queries.
+
+#### 1. Automated Unit & Retrieval Tests
+Run the targeted retrieval test suite:
+```bash
+cd apps/api
+pytest -v tests/test_retrieval.py
+```
+
+Run the entire API test suite:
+```bash
+cd apps/api
+pytest -v
+```
+
+#### 2. Manual CLI Live Verification Against ParadeDB
+Verify hybrid retrieval directly against the running PostgreSQL/ParadeDB instance:
+```bash
+cd apps/api
+PYTHONPATH=. python -c "
+import asyncio, json
+from app.db.session import AsyncSessionLocal
+from app.rag.retrieval import HybridRetriever
+from sqlalchemy import text
+
+async def smoke_test():
+    async with AsyncSessionLocal() as session:
+        # Fetch an existing embedded chunk for testing
+        row = (await session.execute(text(
+            'SELECT notebook_id, source_id, embedding_model_id, embedding '
+            'FROM child_chunks WHERE embedding IS NOT NULL LIMIT 1'
+        ))).mappings().first()
+
+        if not row:
+            print('No embedded chunks found in DB. Ingest a document first.')
+            return
+
+        emb = json.loads(row['embedding']) if isinstance(row['embedding'], str) else list(row['embedding'])
+        retriever = HybridRetriever()
+        results = await retriever.search(
+            session,
+            notebook_id=row['notebook_id'],
+            query_text='test query',
+            query_embedding=emb,
+            embedding_model_id=row['embedding_model_id'],
+            source_ids=[row['source_id']],
+            limit=5,
+        )
+        print(f'Successfully retrieved {len(results)} chunks:')
+        for r in results:
+            print(f'  - Chunk {r.id}: RRF={r.rrf_score:.5f}, VecRank={r.vector_rank}, BM25Rank={r.bm25_rank}')
+
+asyncio.run(smoke_test())
+"
+```
 
 ### 1. Automated Backend Tests (Pytest)
 
@@ -705,3 +777,28 @@ Gate 1 has been verified end-to-end:
    - `source.progress`: Status `embedding (75.0%)`
    - `source.ready`: Status `ready (100%)`
 4. **Database State**: Sources transition to `ready`, with `parent_chunks`, `child_chunks`, `embedding_cache` vectors, and `map_summary` persisted.
+
+---
+
+## Day 7 Features Implemented
+
+### 1. Filtered Iterative HNSW Vector Search
+- **Transaction-scoped configuration**: `SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)` and `SELECT set_config('hnsw.ef_search', :ef_search, true)`. Passing `true` as the third parameter restricts the setting to the local transaction, guaranteeing no leakage into shared connection pools.
+- **pgvector Cosine Distance Query**: Queries `child_chunks` using `embedding <=> :query_embedding` indexed by `idx_child_chunks_hnsw_cosine` (`vector_cosine_ops`, $m=16$, $ef=64$).
+- **Selective source filter pushdown**: Conditionally applies `AND source_id = ANY(CAST(:source_ids AS uuid[]))` when a subset of sources is provided.
+
+### 2. ParadeDB BM25 Full-Text Query with Boolean Filter Pushdown
+- **Index Pushdown**: Executes against `idx_child_chunks_bm25` with ICU multilingual tokenizers using `id @@@ paradedb.boolean(...)`.
+- **Compound Boolean Must Clauses**:
+  - `paradedb.term('notebook_id', CAST(:notebook_term AS text))`
+  - `paradedb.term_set('source_id', CAST(:source_terms AS text[]))`
+  - `paradedb.parse(CAST(:query_text AS text))`
+- **Explicit asyncpg Type Casting**: Explicitly casts bound parameters to `text` and `text[]` in SQL, resolving PostgreSQL overload resolution errors (`function paradedb.term_set(unknown, unknown) is not unique`).
+- **Scoring**: Computes native BM25 relevance scores via `paradedb.score(id)`.
+
+### 3. Reciprocal Rank Fusion (RRF)
+- Merges candidate lists using constant $k=60$:
+  $$\text{rrf\_score} = \sum \frac{1}{60 + \text{rank}}$$
+- Returns rich metadata for downstream citation verifier and UI highlights: `id`, `parent_id`, `source_id`, `notebook_id`, `text`, `section_path`, `page_number`, `bboxes`, `char_start`, `char_end`, `timestamp_start`, `timestamp_end`, along with `vector_distance`, `bm25_score`, `vector_rank`, and `bm25_rank`.
+- Fast return on empty source selection: returns `[]` immediately without database invocation.
+
