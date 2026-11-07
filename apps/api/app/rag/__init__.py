@@ -1,5 +1,10 @@
 """Retrieval and reranking primitives for hybrid search and grounded generation."""
 
+from app.rag.citation_verifier import (
+    CitationVerificationResult,
+    CitationVerifier,
+    SentenceBuffer,
+)
 from app.rag.embeddings import QueryEmbeddingProvider, get_embedding_provider
 from app.rag.parent_context import (
     ParentContext,
@@ -19,6 +24,8 @@ from app.rag.retrieval import HybridRetriever, RetrievedChunk
 
 __all__ = [
     "BuiltPrompt",
+    "CitationVerificationResult",
+    "CitationVerifier",
     "CrossEncoderReranker",
     "GROUNDED_REFUSAL_MESSAGE",
     "HybridRetriever",
@@ -30,6 +37,7 @@ __all__ = [
     "RerankResult",
     "RerankedChunk",
     "RetrievedChunk",
+    "SentenceBuffer",
     "SiblingChildChunk",
     "get_embedding_provider",
     "preload_parent_context",
