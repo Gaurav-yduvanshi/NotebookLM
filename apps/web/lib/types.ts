@@ -105,10 +105,13 @@ export interface Citation {
   parent_chunk_id?: string;
   child_chunk_id?: string;
   quote?: string;
+  reason?: string;
+  page?: number;
+  bboxes?: any;
   locator?: {
     type: SourceType;
     page?: number;
-    bboxes?: number[][];
+    bboxes?: any;
   };
 }
 
