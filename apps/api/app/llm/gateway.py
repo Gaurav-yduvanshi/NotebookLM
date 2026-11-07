@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -10,7 +11,7 @@ import httpx
 import tiktoken
 
 from app.core.config import Settings, settings
-from app.llm.providers.base import ChatProvider, ProviderReply
+from app.llm.providers.base import ChatProvider, ProviderReply, StreamChunk
 from app.llm.providers.cohere import CohereProvider
 from app.llm.providers.nvidia import NvidiaProvider
 from app.llm.providers.ollama import OllamaProvider
@@ -59,6 +60,78 @@ class UsageTotals:
     total_tokens: int = 0
     cost_usd: float = 0.0
     requests: int = 0
+
+
+class LLMStream:
+    """Async iterator yielding text tokens and capturing usage upon completion."""
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        stream_chunks: AsyncIterator[StreamChunk],
+        gateway: LLMGateway,
+        messages: list[dict[str, Any]],
+    ) -> None:
+        self._client = client
+        self._stream_chunks = stream_chunks
+        self._gateway = gateway
+        self._messages = messages
+        self._chunks: list[str] = []
+        self._provider_input_tokens: int | None = None
+        self._provider_output_tokens: int | None = None
+        self._response: LLMResponse | None = None
+
+    async def __aiter__(self) -> AsyncIterator[str]:
+        try:
+            async for chunk in self._stream_chunks:
+                if chunk.input_tokens is not None:
+                    self._provider_input_tokens = chunk.input_tokens
+                if chunk.output_tokens is not None:
+                    self._provider_output_tokens = chunk.output_tokens
+                if chunk.text:
+                    self._chunks.append(chunk.text)
+                    yield chunk.text
+        finally:
+            await self._finalize()
+
+    async def _finalize(self) -> None:
+        if self._response is not None:
+            return
+        full_text = "".join(self._chunks)
+        reply = ProviderReply(
+            text=full_text,
+            input_tokens=self._provider_input_tokens,
+            output_tokens=self._provider_output_tokens,
+        )
+        usage = self._gateway._account_usage(self._messages, reply)
+        self._gateway._record_usage(usage)
+        self._response = LLMResponse(
+            text=full_text,
+            provider=self._gateway.provider_name,
+            model=self._gateway.model,
+            usage=usage,
+        )
+        try:
+            await self._client.aclose()
+        except Exception:
+            pass
+
+    @property
+    def accumulated_text(self) -> str:
+        return "".join(self._chunks)
+
+    @property
+    def usage(self) -> TokenUsage:
+        if self._response is None:
+            raise RuntimeError("Cannot access usage before stream completes")
+        return self._response.usage
+
+    @property
+    def response(self) -> LLMResponse:
+        if self._response is None:
+            raise RuntimeError("Cannot access response before stream completes")
+        return self._response
+
 
 
 class LLMGateway:
@@ -156,6 +229,15 @@ class LLMGateway:
             )
 
         usage = self._account_usage(messages, reply)
+        self._record_usage(usage)
+        return LLMResponse(
+            text=reply.text,
+            provider=self.provider_name,
+            model=self.model,
+            usage=usage,
+        )
+
+    def _record_usage(self, usage: TokenUsage) -> None:
         prior = self._totals
         self._totals = UsageTotals(
             input_tokens=prior.input_tokens + usage.input_tokens,
@@ -164,12 +246,44 @@ class LLMGateway:
             cost_usd=prior.cost_usd + usage.cost_usd,
             requests=prior.requests + 1,
         )
-        return LLMResponse(
-            text=reply.text,
-            provider=self.provider_name,
-            model=self.model,
-            usage=usage,
+
+    async def stream(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> LLMStream:
+        """Stream completion tokens and record usage/cost upon completion."""
+        if not messages:
+            raise ValueError("messages must contain at least one message")
+        if temperature is None:
+            temperature = (
+                self.config.NVIDIA_TEMPERATURE if self.provider_name == "nvidia" else 0.2
+            )
+        if max_tokens is None:
+            max_tokens = (
+                self.config.NVIDIA_MAX_TOKENS if self.provider_name == "nvidia" else 1024
+            )
+        if max_tokens <= 0:
+            raise ValueError("max_tokens must be greater than zero")
+        for message in messages:
+            if "role" not in message or "content" not in message:
+                raise ValueError("each message must contain role and content")
+
+        timeout = httpx.Timeout(self.timeout_seconds)
+        client = httpx.AsyncClient(
+            timeout=timeout,
+            transport=self._http_transport,
         )
+        stream_chunks = self._adapter.stream(
+            client,
+            model=self.model,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+        return LLMStream(client, stream_chunks, self, messages)
 
     async def _complete_with_retries(
         self,
