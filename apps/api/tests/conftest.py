@@ -10,10 +10,14 @@ require a live ParadeDB container and read DATABASE_URL from the environment.
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncGenerator
 from typing import Any
 import pytest
 import pytest_asyncio
+
+# Ensure fast deterministic embeddings in unit tests
+os.environ.setdefault("FAST_EMBEDDING_FALLBACK", "1")
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool

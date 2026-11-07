@@ -11,7 +11,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.rag.reranker import RerankedChunk
@@ -102,49 +102,100 @@ async def preload_parent_context(
         for idx, (pid, child_id, score) in enumerate(deduped_candidates)
     }
 
+    is_sqlite = False
+    try:
+        bind = session.get_bind()
+        if bind and bind.dialect.name == "sqlite":
+            is_sqlite = True
+    except Exception:
+        pass
+
+    p_params = (
+        [pid.hex for pid in parent_ids] + [str(pid) for pid in parent_ids]
+        if is_sqlite
+        else parent_ids
+    )
+
     # 2. Fetch parent chunks with source title
-    parent_stmt = text("""
-        SELECT p.id,
-               p.source_id,
-               p.notebook_id,
-               p.ordinal,
-               p.text,
-               p.section_path,
-               p.page_start,
-               p.page_end,
-               p.token_count,
-               s.title AS source_title
-        FROM parent_chunks p
-        JOIN sources s ON s.id = p.source_id
-        WHERE p.id = ANY(CAST(:parent_ids AS uuid[]))
-    """)
+    if is_sqlite:
+        parent_stmt = text("""
+            SELECT p.id,
+                   p.source_id,
+                   p.notebook_id,
+                   p.ordinal,
+                   p.text,
+                   p.section_path,
+                   p.page_start,
+                   p.page_end,
+                   p.token_count,
+                   s.title AS source_title
+            FROM parent_chunks p
+            JOIN sources s ON s.id = p.source_id
+            WHERE p.id IN :parent_ids
+        """).bindparams(bindparam("parent_ids", expanding=True))
+    else:
+        parent_stmt = text("""
+            SELECT p.id,
+                   p.source_id,
+                   p.notebook_id,
+                   p.ordinal,
+                   p.text,
+                   p.section_path,
+                   p.page_start,
+                   p.page_end,
+                   p.token_count,
+                   s.title AS source_title
+            FROM parent_chunks p
+            JOIN sources s ON s.id = p.source_id
+            WHERE p.id = ANY(CAST(:parent_ids AS uuid[]))
+        """)
     parent_rows = (
-        await session.execute(parent_stmt, {"parent_ids": parent_ids})
+        await session.execute(parent_stmt, {"parent_ids": p_params})
     ).mappings().all()
 
-    parent_row_by_id = {row["id"]: row for row in parent_rows}
+    parent_row_by_id = {uuid.UUID(str(row["id"])): row for row in parent_rows}
 
     # 3. Fetch all sibling child chunks for these parents, ordered by ordinal
-    child_stmt = text("""
-        SELECT id,
-               parent_id,
-               source_id,
-               notebook_id,
-               ordinal,
-               text,
-               section_path,
-               page_number,
-               bboxes,
-               char_start,
-               char_end,
-               timestamp_start,
-               timestamp_end
-        FROM child_chunks
-        WHERE parent_id = ANY(CAST(:parent_ids AS uuid[]))
-        ORDER BY parent_id, ordinal ASC
-    """)
+    if is_sqlite:
+        child_stmt = text("""
+            SELECT id,
+                   parent_id,
+                   source_id,
+                   notebook_id,
+                   ordinal,
+                   text,
+                   section_path,
+                   page_number,
+                   bboxes,
+                   char_start,
+                   char_end,
+                   timestamp_start,
+                   timestamp_end
+            FROM child_chunks
+            WHERE parent_id IN :parent_ids
+            ORDER BY parent_id, ordinal ASC
+        """).bindparams(bindparam("parent_ids", expanding=True))
+    else:
+        child_stmt = text("""
+            SELECT id,
+                   parent_id,
+                   source_id,
+                   notebook_id,
+                   ordinal,
+                   text,
+                   section_path,
+                   page_number,
+                   bboxes,
+                   char_start,
+                   char_end,
+                   timestamp_start,
+                   timestamp_end
+            FROM child_chunks
+            WHERE parent_id = ANY(CAST(:parent_ids AS uuid[]))
+            ORDER BY parent_id, ordinal ASC
+        """)
     child_rows = (
-        await session.execute(child_stmt, {"parent_ids": parent_ids})
+        await session.execute(child_stmt, {"parent_ids": p_params})
     ).mappings().all()
 
     # 4. Construct ParentContext list in deduplicated rank order
