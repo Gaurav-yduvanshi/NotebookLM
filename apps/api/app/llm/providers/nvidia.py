@@ -1,11 +1,13 @@
 """NVIDIA NIM OpenAI-compatible Chat Completions adapter."""
 from __future__ import annotations
 
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 
-from app.llm.providers.base import ProviderReply
+from app.llm.providers.base import ProviderReply, StreamChunk
 
 
 class NvidiaProvider:
@@ -78,3 +80,63 @@ class NvidiaProvider:
             input_tokens=usage.get("prompt_tokens"),
             output_tokens=usage.get("completion_tokens"),
         )
+
+    async def stream(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        model: str,
+        messages: list[dict[str, Any]],
+        temperature: float,
+        max_tokens: int,
+    ) -> AsyncIterator[StreamChunk]:
+        async with client.stream(
+            "POST",
+            f"{self.base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            json={
+                "model": model,
+                "messages": messages,
+                "temperature": temperature,
+                "top_p": self.top_p,
+                "max_tokens": max_tokens,
+                "seed": self.seed,
+                "parallel_tool_calls": True,
+                "stream": True,
+                "chat_template_kwargs": {"enable_thinking": self.enable_thinking},
+            },
+        ) as response:
+            response.raise_for_status()
+            async for raw_line in response.aiter_lines():
+                line = raw_line.strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if data_str == "[DONE]":
+                    break
+                try:
+                    payload = json.loads(data_str)
+                except json.JSONDecodeError:
+                    continue
+
+                choices = payload.get("choices") or []
+                text = ""
+                if choices and "delta" in choices[0]:
+                    delta = choices[0]["delta"]
+                    content = delta.get("content") or ""
+                    if isinstance(content, list):
+                        text = "".join(
+                            str(part.get("text", ""))
+                            for part in content
+                            if isinstance(part, dict) and part.get("type") == "text"
+                        )
+                    else:
+                        text = str(content)
+
+                usage = payload.get("usage")
+                in_tok = usage.get("prompt_tokens") if usage else None
+                out_tok = usage.get("completion_tokens") if usage else None
+
+                if text or in_tok is not None:
+                    yield StreamChunk(text=text, input_tokens=in_tok, output_tokens=out_tok)
+

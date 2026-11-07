@@ -132,8 +132,11 @@ from app.routers import notebooks, sources  # noqa: E402
 app.include_router(notebooks.router, prefix="/notebooks", tags=["notebooks"])
 app.include_router(sources.router, prefix="/sources", tags=["sources"])
 
-# Day 4+: uncomment as implemented
-# from app.routers import chat, studio, usage
-# app.include_router(chat.router, prefix="/notebooks", tags=["chat"])
+# Day 9: Chat & Conversation History
+from app.routers import chat  # noqa: E402
+app.include_router(chat.router, prefix="/notebooks", tags=["chat"])
+
+# Day 16+: uncomment as implemented
+# from app.routers import studio, usage
 # app.include_router(studio.router, prefix="/notebooks", tags=["studio"])
 # app.include_router(usage.router, prefix="/notebooks", tags=["usage"])

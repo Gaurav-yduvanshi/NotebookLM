@@ -168,9 +168,20 @@ services:
       JWT_ALGORITHM: HS256
       JWT_ACCESS_TOKEN_EXPIRE_MINUTES: 60
       # LLM
+      LLM_PROVIDER: ${LLM_PROVIDER:-nvidia}
+      LLM_MODEL: ${LLM_MODEL:-nvidia/nemotron-3.5-super-vl-120b-a12b}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-3}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      NVIDIA_BASE_URL: ${NVIDIA_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      NVIDIA_MAX_TOKENS: ${NVIDIA_MAX_TOKENS:-16384}
+      NVIDIA_TEMPERATURE: ${NVIDIA_TEMPERATURE:-1.0}
+      NVIDIA_TOP_P: ${NVIDIA_TOP_P:-0.95}
+      NVIDIA_SEED: ${NVIDIA_SEED:-42}
+      NVIDIA_ENABLE_THINKING: ${NVIDIA_ENABLE_THINKING:-true}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       COHERE_API_KEY: ${COHERE_API_KEY:-}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
       # Embeddings
       EMBEDDING_MODEL_ID: ${EMBEDDING_MODEL_ID:-BAAI/bge-m3}
       EMBEDDING_DIM: 1024
@@ -221,6 +232,8 @@ services:
       EMBEDDING_DIM: 1024
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       COHERE_API_KEY: ${COHERE_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-nvidia}
       APP_ENV: development
       LOG_LEVEL: INFO
     command: celery -A worker.celery_app worker --loglevel=info --queues=ingest_io,studio_tts --concurrency=2 --max-tasks-per-child=200

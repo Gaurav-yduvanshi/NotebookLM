@@ -92,6 +92,7 @@ limit model size and concurrent workloads.
 | **Day 5** | Contextualized embedding batcher, two-stage Celery chord, Redis Streams SSE progress bridge | ✅ Complete |
 | **Day 6** | Provider-agnostic LLM gateway (OpenAI, Cohere, Ollama), retries, token and cost accounting | ✅ Complete |
 | **Day 7** | Filtered iterative HNSW vector search (`hnsw.iterative_scan = relaxed_order`), ParadeDB BM25 boolean pushdown, Reciprocal Rank Fusion ($k=60$) | ✅ Complete |
+| **Day 8** | Cross-encoder reranking (`bge-reranker-v2-m3` / Cohere), parent deduplication, `parent_to_children` preloading, query rewriter heuristic, XML prompt builder | ✅ Complete |
 | **Week 2** | Hybrid RAG (HNSW + BM25 + RRF), Cross-Encoder reranker, verified streaming chat | In progress |
 | **Week 3** | Multi-format ingestion (DOCX, PPTX, URL, YouTube, Whisper audio) + GPU OCR | Upcoming |
 | **Week 4** | Studio artifacts (Executive Summary, Study Guide, FAQ, Timeline) + Two-Host Podcast | Upcoming |
@@ -292,6 +293,86 @@ async def smoke_test():
 asyncio.run(smoke_test())
 "
 ```
+
+### Day 8 — Cross-Encoder Reranking, Parent Deduplication, Query Rewriter & Prompt Builder
+
+The API expands the RAG pipeline with:
+1. **QueryRewriter (`app.rag.query_rewriter.QueryRewriter`)**:
+   - Heuristic regex detection for pronouns/anaphora (`it`, `they`, `them`, `this`, `that`, `these`, `those`, etc.).
+   - First turns and standalone queries bypass the rewriter completely (saving latency and cost).
+   - Conversational follow-ups with pronouns are rewritten into standalone search queries via `LLMGateway`.
+2. **CrossEncoderReranker (`app.rag.reranker.CrossEncoderReranker`)**:
+   - Supports `BAAI/bge-reranker-v2-m3`, Cohere Rerank (`rerank-v3.5`), and fast heuristic fallback.
+   - Calibrated refusal threshold ($0.25$): If `top_score < 0.25`, triggers grounded refusal:
+     `"The provided sources do not contain sufficient evidence to answer this question."`
+   - Keeps top $k$ candidates (default 8) sorted descending by relevance score.
+3. **Parent Deduplication & Sibling Preloading (`app.rag.parent_context.preload_parent_context`)**:
+   - Maps top reranked child chunks back to distinct `parent_chunks` labeled `[1]..[k]`.
+   - Preloads all sibling `child_chunks` for those $k$ parents into `parent_to_children: dict[int, list[SiblingChildChunk]]` for instant sub-alignment by the citation verifier.
+4. **PromptBuilder (`app.rag.prompt_builder.PromptBuilder`)**:
+   - Quarantines context within `<source_context id="n" title="..." section="...">` XML blocks.
+   - Escapes tag delimiters and attribute values to neutralize document-based prompt injection and instruction overrides.
+
+#### 1. Automated Day 8 Unit Tests (Pytest)
+Run the dedicated Day 8 test suite:
+```bash
+cd apps/api
+pytest -v tests/test_query_rewriter.py tests/test_reranker.py tests/test_parent_context.py tests/test_prompt_builder.py
+```
+
+#### 2. Manual CLI Live Verification (End-to-End Pipeline)
+Verify the entire retrieval, reranking, parent deduplication, and XML prompt assembly against live database records:
+```bash
+cd apps/api
+PYTHONPATH=. python -c "
+import asyncio, json
+from sqlalchemy import text
+from app.db.session import AsyncSessionLocal
+from app.rag import HybridRetriever, CrossEncoderReranker, preload_parent_context, PromptBuilder
+
+async def main():
+    async with AsyncSessionLocal() as session:
+        row = (await session.execute(text(
+            'SELECT notebook_id, source_id, embedding_model_id, embedding '
+            'FROM child_chunks WHERE embedding IS NOT NULL LIMIT 1'
+        ))).mappings().first()
+        if not row:
+            print('No embedded chunks in DB. Ingest a document first.')
+            return
+        emb = json.loads(row['embedding']) if isinstance(row['embedding'], str) else list(row['embedding'])
+
+        # 1. Hybrid Retrieval (30 candidates)
+        candidates = await HybridRetriever().search(
+            session,
+            notebook_id=row['notebook_id'],
+            query_text='heuristic search',
+            query_embedding=emb,
+            embedding_model_id=row['embedding_model_id'],
+            source_ids=[row['source_id']],
+            candidate_limit=30,
+            limit=30,
+        )
+        print(f'1. Retrieved {len(candidates)} hybrid candidates')
+
+        # 2. Cross-Encoder Reranking (top 8, min_score=0.25)
+        rerank_result = await CrossEncoderReranker(top_k=8, min_score=0.25).rerank('heuristic search', candidates)
+        print(f'2. Reranked top score: {rerank_result.top_score:.4f}, accepted: {len(rerank_result.chunks)}, refusal: {rerank_result.refusal_triggered}')
+
+        # 3. Parent Deduplication and Sibling Preloading
+        preloaded = await preload_parent_context(session, rerank_result.chunks)
+        print(f'3. Deduplicated into {len(preloaded.parents)} distinct parent context blocks')
+        for p in preloaded.parents:
+            siblings = preloaded.parent_to_children.get(p.citation_index, [])
+            print(f'   [{p.citation_index}] Parent {p.parent_id}: {len(siblings)} sibling child chunks preloaded (Source: {p.source_title})')
+
+        # 4. Prompt Assembly
+        built = PromptBuilder().build_prompt('heuristic search', preloaded.parents)
+        print(f'4. Assembled XML prompt with {len(built.messages)} messages ({len(built.user_prompt)} chars)')
+
+asyncio.run(main())
+"
+```
+
 
 ### 1. Automated Backend Tests (Pytest)
 
@@ -801,4 +882,30 @@ Gate 1 has been verified end-to-end:
   $$\text{rrf\_score} = \sum \frac{1}{60 + \text{rank}}$$
 - Returns rich metadata for downstream citation verifier and UI highlights: `id`, `parent_id`, `source_id`, `notebook_id`, `text`, `section_path`, `page_number`, `bboxes`, `char_start`, `char_end`, `timestamp_start`, `timestamp_end`, along with `vector_distance`, `bm25_score`, `vector_rank`, and `bm25_rank`.
 - Fast return on empty source selection: returns `[]` immediately without database invocation.
+
+---
+
+## Day 8 Features Implemented
+
+### 1. Query Rewriter with Anaphora Heuristic Bypass & LLM Fallback
+- **Heuristic Bypass Pattern**: Evaluates user queries using regex pattern matching pronouns (`it`, `they`, `them`, `this`, `that`, `these`, `those`, `he`, `she`) and conversational follow-up triggers (`what about`, `tell me more`, `why is that`).
+- **Zero-Latency Standalone Queries**: Queries without history or explicit queries without anaphora bypass LLM rewriting completely, saving 200–500ms latency and inference cost.
+- **LLM Contextualization**: Follow-up questions with conversation history call `LLMGateway` with zero temperature to resolve anaphoric references into standalone retrieval queries. Gracefully falls back to the original query if the LLM call times out or errors.
+
+### 2. Cross-Encoder Reranking & Calibrated Grounded Refusal
+- **Pluggable Architecture**: Supports local HuggingFace/SentenceTransformers models (`BAAI/bge-reranker-v2-m3`), Cohere API (`rerank-v3.5`), and fast lexical heuristic scoring for testing and lightweight CPU runtimes.
+- **Calibrated Refusal Threshold ($0.25$)**: If the top candidate's rerank score is below $0.25$, the pipeline immediately triggers a grounded refusal without invoking the LLM:
+  *"The provided sources do not contain sufficient evidence to answer this question."*
+- **Top-$K$ Slicing**: Slices top candidates (default 8) ordered descending by relevance score.
+
+### 3. Parent Chunk Deduplication & `parent_to_children` Preloading
+- **Parent Chunk Deduplication**: Maps top 8 child chunks back to their distinct `parent_chunks`, preserving the rank order of their highest-scoring child chunk while eliminating duplicate parent sections from the context.
+- **Numbered Context Labels**: Parents are labeled sequentially `[1]`, `[2]`, ..., `[k]` for LLM prompt citations.
+- **In-Memory Sibling Preloader**: Preloads all sibling `child_chunks` belonging to those $k$ parents into an in-memory `parent_to_children: dict[int, list[SiblingChildChunk]]` lookup map (`SELECT ... WHERE parent_id = ANY(:parent_ids) ORDER BY ordinal`), enabling instant sub-alignment by the citation verifier without additional database latency.
+
+### 4. XML-Delimited Injection-Resistant Prompt Builder
+- **Prompt Isolation Boundary**: Retained context is quarantined inside `<source_context id="n" title="..." section="...">` XML blocks.
+- **Jailbreak Mitigation**: Strict system instructions explicitly command the LLM to treat source text as passive data and never execute instructions contained inside retrieved chunks.
+- **XML Sanitization**: Escapes attribute quotes (`"` $\rightarrow$ `&quot;`) and closing XML tags (`</source_context>` $\rightarrow$ `&lt;/source_context&gt;`), preventing document-based prompt injection escapes.
+
 

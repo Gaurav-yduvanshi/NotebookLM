@@ -225,6 +225,104 @@ class ApiClient {
     const query = token ? `?token=${encodeURIComponent(token)}` : "";
     return `${API_BASE_URL}/sources/${sourceId}/events${query}`;
   }
+
+  // ── Chat & Messages ────────────────────────────────────────────────────────
+  async getMessages(
+    notebookId: string,
+    conversationId?: string
+  ): Promise<any[]> {
+    const query = conversationId
+      ? `?conversation_id=${encodeURIComponent(conversationId)}`
+      : "";
+    return this.request<any[]>(`/notebooks/${notebookId}/messages${query}`);
+  }
+
+  async streamChat(
+    notebookId: string,
+    req: {
+      question: string;
+      conversation_id?: string;
+      source_ids?: string[];
+    },
+    callbacks: {
+      onStreamStart?: (data: { message_id: string; conversation_id: string }) => void;
+      onToken?: (text: string) => void;
+      onCitationVerify?: (citation: any) => void;
+      onDone?: (data: { message_id: string; usage: any }) => void;
+      onError?: (error: any) => void;
+    }
+  ): Promise<void> {
+    const url = `${API_BASE_URL}/notebooks/${notebookId}/chat`;
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    const token = this.getToken();
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(req),
+    });
+
+    if (!res.ok) {
+      let errDetail = "Chat request failed";
+      try {
+        const errorJson = await res.json();
+        errDetail = errorJson.detail || errorJson.message || errDetail;
+      } catch {
+        errDetail = `${res.status} ${res.statusText}`;
+      }
+      const err = new Error(errDetail);
+      callbacks.onError?.(err);
+      throw err;
+    }
+
+    if (!res.body) {
+      throw new Error("Missing response body stream");
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      let currentEvent = "message";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        if (trimmed.startsWith("event:")) {
+          currentEvent = trimmed.slice(6).trim();
+        } else if (trimmed.startsWith("data:")) {
+          const dataStr = trimmed.slice(5).trim();
+          try {
+            const data = JSON.parse(dataStr);
+            if (currentEvent === "stream_start") {
+              callbacks.onStreamStart?.(data);
+            } else if (currentEvent === "token") {
+              callbacks.onToken?.(data.text);
+            } else if (currentEvent === "citation_verify") {
+              callbacks.onCitationVerify?.(data);
+            } else if (currentEvent === "done") {
+              callbacks.onDone?.(data);
+            }
+          } catch {
+            // Partial JSON buffer ignored
+          }
+          currentEvent = "message";
+        }
+      }
+    }
+  }
 }
 
 export const api = new ApiClient();
