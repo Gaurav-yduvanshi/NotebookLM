@@ -344,3 +344,127 @@ async def test_conversation_continuity_appends_turns(
     assert messages[2]["role"] == "user"
     assert messages[2]["content"] == "Turn 2 question"
     assert messages[3]["role"] == "assistant"
+
+
+@pytest.mark.asyncio
+async def test_chat_emits_citation_verify_event_and_persists_citations(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify that sentence-level citations emit citation_verify events and persist in DB."""
+    from app.models.orm import ChildChunk
+
+    monkeypatch.setenv("FAST_EMBEDDING_FALLBACK", "1")
+
+    # 1. Create a notebook
+    nb_res = await client.post("/notebooks", headers=auth_headers, json={"title": "Citation Verify Notebook"})
+    assert nb_res.status_code == 201
+    nb_id = nb_res.json()["id"]
+
+    source = Source(
+        notebook_id=uuid.UUID(nb_id),
+        type="pdf",
+        title="Hydrogeology Study",
+        status="ready",
+    )
+    db_session.add(source)
+    await db_session.flush()
+
+    parent = ParentChunk(
+        source_id=source.id,
+        notebook_id=uuid.UUID(nb_id),
+        ordinal=0,
+        text="Coastal aquifer salinization expanded by 18.5% over the monitoring cycle.",
+        section_path="Salinization",
+        page_start=3,
+        page_end=3,
+        token_count=12,
+    )
+    db_session.add(parent)
+    await db_session.flush()
+
+    child = ChildChunk(
+        parent_id=parent.id,
+        source_id=source.id,
+        notebook_id=uuid.UUID(nb_id),
+        ordinal=0,
+        text="Coastal aquifer salinization expanded by 18.5% over the monitoring cycle.",
+        section_path="Salinization",
+        page_number=3,
+        bboxes=[{"x0": 0.1, "y0": 0.2, "x1": 0.9, "y1": 0.3}],
+        char_start=0,
+        char_end=72,
+        embedding=[0.0] * 1024,
+        embedding_model_id="BAAI/bge-m3",
+        chunk_hash="hash-child-1",
+    )
+    db_session.add(child)
+    await db_session.commit()
+
+    sse_llm = (
+        b"data: {\"choices\": [{\"delta\": {\"content\": \"Coastal aquifer salinization \"}}]}\n\n"
+        b"data: {\"choices\": [{\"delta\": {\"content\": \"expanded by 18.5% over the monitoring cycle [1]. \"}}]}\n\n"
+        b"data: {\"choices\": [], \"usage\": {\"prompt_tokens\": 150, \"completion_tokens\": 14}}\n\n"
+        b"data: [DONE]\n\n"
+    )
+
+    def respond(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=sse_llm)
+
+    gateway = LLMGateway(
+        provider="openai",
+        model="gpt-4o-mini",
+        config=Settings(OPENAI_API_KEY="test", LLM_MAX_RETRIES=0),
+        http_transport=httpx.MockTransport(respond),
+    )
+
+    sample_chunk = _make_sample_chunk(uuid.UUID(nb_id), source.id, parent_id=parent.id)
+    mock_service = ChatService(
+        llm_gateway=gateway,
+        retriever=_MockRetriever([sample_chunk]),
+        reranker=_MockReranker(score=0.95),
+    )
+
+    app.dependency_overrides[get_chat_service] = lambda: mock_service
+    try:
+        chat_res = await client.post(
+            f"/notebooks/{nb_id}/chat",
+            headers=auth_headers,
+            json={"question": "What happened to salinization?"},
+        )
+        assert chat_res.status_code == 200
+        events = _parse_sse_events(chat_res.text)
+
+        # Check that citation_verify event was emitted
+        citation_events = [data for ev, data in events if ev == "citation_verify"]
+        assert len(citation_events) >= 1
+        cite = citation_events[0]
+        assert cite["marker"] == 1
+        assert cite["verified"] is True
+        assert cite["page"] == 3
+        assert cite["child_chunk_id"] == str(child.id)
+        assert cite["parent_chunk_id"] == str(parent.id)
+        assert cite["bboxes"] == [[0.1, 0.2, 0.9, 0.3]]
+
+        # Check messages endpoint to verify citation persistence
+        conv_id = events[0][1]["conversation_id"]
+        hist_res = await client.get(
+            f"/notebooks/{nb_id}/messages?conversation_id={conv_id}",
+            headers=auth_headers,
+        )
+        assert hist_res.status_code == 200
+        messages = hist_res.json()
+        assert len(messages) == 2
+        assistant_msg = messages[1]
+        assert len(assistant_msg["citations"]) >= 1
+        saved_cite = assistant_msg["citations"][0]
+        assert saved_cite["marker"] == 1
+        assert saved_cite["verified"] is True
+        assert saved_cite["locator"]["page"] == 3
+        assert saved_cite["locator"]["bboxes"] == [[0.1, 0.2, 0.9, 0.3]]
+
+    finally:
+        app.dependency_overrides.pop(get_chat_service, None)
+

@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.llm.gateway import LLMGateway
 from app.models.orm import Conversation, Message, Source
+from app.rag.citation_verifier import CitationVerifier, SentenceBuffer
 from app.rag.embeddings import QueryEmbeddingProvider, get_embedding_provider
 from app.rag.parent_context import preload_parent_context
 from app.rag.prompt_builder import PromptBuilder
@@ -61,6 +62,7 @@ class ChatService:
         query_rewriter: QueryRewriter | None = None,
         prompt_builder: PromptBuilder | None = None,
         embedding_provider: QueryEmbeddingProvider | None = None,
+        citation_verifier: CitationVerifier | None = None,
     ) -> None:
         if llm_gateway is not None:
             self.llm_gateway = llm_gateway
@@ -75,6 +77,9 @@ class ChatService:
         self.query_rewriter = query_rewriter or QueryRewriter(gateway=self.llm_gateway)
         self.prompt_builder = prompt_builder or PromptBuilder()
         self.embedding_provider = embedding_provider or get_embedding_provider()
+        self.citation_verifier = citation_verifier or CitationVerifier(
+            embedding_provider=self.embedding_provider
+        )
 
     async def prepare_chat_session(
         self,
@@ -299,9 +304,11 @@ class ChatService:
             history=ctx.history[-6:],
         )
 
-        # 14. Stream tokens from LLM Gateway
+        # 14. Stream tokens from LLM Gateway & verify sentence-level citations
         first_token = True
         ttft_ms = 0
+        sentence_buffer = SentenceBuffer()
+        persisted_citations: list[dict[str, Any]] = []
 
         try:
             streamer = await self.llm_gateway.stream(built_prompt.messages)
@@ -310,6 +317,22 @@ class ChatService:
                     ttft_ms = round((time.perf_counter() - overall_start) * 1000)
                     first_token = False
                 yield f"event: token\ndata: {json.dumps({'text': token})}\n\n"
+
+                # Sub-align citations for completed sentences
+                completed_sentences = sentence_buffer.append(token)
+                for sentence in completed_sentences:
+                    verify_results = self.citation_verifier.verify_sentence(sentence, preloaded)
+                    for res in verify_results:
+                        yield f"event: citation_verify\ndata: {json.dumps(res.to_sse_payload())}\n\n"
+                        persisted_citations.append(res.to_db_dict())
+
+            # Flush any remaining sentence text at stream termination
+            trailing_sentences = sentence_buffer.flush()
+            for sentence in trailing_sentences:
+                verify_results = self.citation_verifier.verify_sentence(sentence, preloaded)
+                for res in verify_results:
+                    yield f"event: citation_verify\ndata: {json.dumps(res.to_sse_payload())}\n\n"
+                    persisted_citations.append(res.to_db_dict())
         except Exception as exc:
             log.error("llm_stream_error", error=str(exc))
             err_text = (
@@ -376,7 +399,7 @@ class ChatService:
             conversation_id=ctx.conversation_id,
             role="assistant",
             content=streamer.accumulated_text,
-            citations=[],
+            citations=persisted_citations,
             selected_source_ids=ctx.selected_source_strs,
             usage=usage_dict,
         )

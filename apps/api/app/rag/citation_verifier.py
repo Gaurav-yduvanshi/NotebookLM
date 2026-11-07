@@ -87,19 +87,31 @@ class CitationVerificationResult:
                 "child_chunk_id": str(self.child_chunk_id) if self.child_chunk_id else None,
                 "source_id": str(self.source_id) if self.source_id else None,
                 "page": self.page,
-                "bboxes": self.bboxes or [],
+                "bboxes": self.normalized_bboxes(),
                 "quote": self.quote,
             })
         else:
             payload["reason"] = self.reason or "Low support"
         return payload
 
+    def normalized_bboxes(self) -> list[list[float]]:
+        """Normalize bboxes to standard [[x0, y0, x1, y1]] float arrays."""
+        if not self.bboxes:
+            return []
+        result: list[list[float]] = []
+        for b in self.bboxes:
+            if isinstance(b, dict) and "x0" in b:
+                result.append([float(b["x0"]), float(b["y0"]), float(b["x1"]), float(b["y1"])])
+            elif isinstance(b, (list, tuple)) and len(b) >= 4:
+                result.append([float(x) for x in b[:4]])
+        return result
+
     def to_db_dict(self) -> dict[str, Any]:
         """Format dictionary for persistence in PostgreSQL messages.citations."""
         locator: dict[str, Any] = {
             "type": "pdf",
             "page": self.page,
-            "bboxes": self.bboxes or [],
+            "bboxes": self.normalized_bboxes(),
         }
         return {
             "marker": self.marker,

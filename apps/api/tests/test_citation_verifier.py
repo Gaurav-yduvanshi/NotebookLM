@@ -123,6 +123,7 @@ def test_citation_verifier_sub_alignment() -> None:
     assert res.source_id == source_id
     assert res.page == 2
     assert res.bboxes == [{"x0": 0.15, "y0": 0.35, "x1": 0.85, "y1": 0.42}]
+    assert res.normalized_bboxes() == [[0.15, 0.35, 0.85, 0.42]]
     assert "salinization" in (res.quote or "").lower()
 
     # Test SSE payload structure
