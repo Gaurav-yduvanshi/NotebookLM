@@ -57,7 +57,8 @@ open http://localhost:3000
 | **Day 3** | Notebook CRUD, S3 presigned upload/confirm, 3-panel workspace shell (`WorkspaceLayout.tsx`) + Upload Modal | ✅ Complete |
 | **Day 4** | Rotation-safe PyMuPDF parser, Markdown table extractor, structure chunker, `PdfCanvas.tsx` | ✅ Complete |
 | **Day 5** | Contextualized embedding batcher, two-stage Celery chord, Redis Streams SSE progress bridge | ✅ Complete |
-| **Week 2** | Hybrid RAG (HNSW + BM25 + RRF), Cross-Encoder reranker, verified streaming chat | Next |
+| **Day 6** | Provider-agnostic LLM gateway (OpenAI, Cohere, Ollama), retries, token and cost accounting | ✅ Complete |
+| **Week 2** | Hybrid RAG (HNSW + BM25 + RRF), Cross-Encoder reranker, verified streaming chat | In progress |
 | **Week 3** | Multi-format ingestion (DOCX, PPTX, URL, YouTube, Whisper audio) + GPU OCR | Upcoming |
 | **Week 4** | Studio artifacts (Executive Summary, Study Guide, FAQ, Timeline) + Two-Host Podcast | Upcoming |
 | **Week 5** | Evaluation dataset (100+ QA), faith metrics, token-bucket rate limiter, red-teaming | Upcoming |
@@ -128,6 +129,54 @@ open http://localhost:3000
 ---
 
 ## How to Test
+
+### Day 6 — Provider-Agnostic LLM Gateway
+
+The API service exposes `app.llm.gateway.LLMGateway.complete()` as a shared async
+interface for OpenAI Chat Completions, Cohere Chat v2, and Ollama `/api/chat`.
+Choose a provider with `LLM_PROVIDER`, select its model with `LLM_MODEL`, and set
+the corresponding API key (`OPENAI_API_KEY` or `COHERE_API_KEY`). Ollama uses
+`OLLAMA_BASE_URL` and does not require an API key. Configuration is listed in
+`.env.example`.
+
+Each response includes normalized input/output/total token counts and an estimated
+USD cost. Provider-reported token counts are preferred; if omitted, the gateway
+uses `tiktoken` and marks `estimated_tokens=true`. Cost rates are estimates, can
+be overridden when constructing the gateway, and unknown hosted model rates are
+explicitly marked `pricing_known=false`. Ollama usage is costed at zero. The
+`usage_totals` property aggregates requests for the lifetime of that gateway
+instance; it is process-local and is not durable database telemetry.
+
+#### Automated provider and accounting tests
+
+No live provider credentials or running Ollama instance are needed for the mocked
+tests:
+
+```bash
+cd apps/api
+pytest -v tests/test_llm_gateway.py
+```
+
+The tests cover all three response formats, provider token usage, token-estimation
+fallback, cost calculation and unknown prices, cumulative totals, missing-key
+validation, and retry versus non-retryable HTTP errors. Run the entire API test
+suite with `pytest -v` from `apps/api`.
+
+#### Live provider smoke test
+
+Set `LLM_PROVIDER`, `LLM_MODEL`, and the appropriate provider key in `.env`, then
+run this from `notebook-clone/apps/api` (replace the values with a model available
+to your provider):
+
+```bash
+set -a; source ../../.env; set +a
+PYTHONPATH=. python -c 'import asyncio; from app.llm.gateway import LLMGateway; r=asyncio.run(LLMGateway().complete([{"role":"user","content":"Reply with OK."}], max_tokens=8)); print(r.text); print(r.usage)'
+```
+
+For Ollama, start the local Ollama service and pull the selected model first, then
+set `LLM_PROVIDER=ollama`, `LLM_MODEL` (for example `llama3.1`), and ensure
+`OLLAMA_BASE_URL` is reachable from the API process. No cost is charged for local
+Ollama inference.
 
 ### 1. Automated Backend Tests (Pytest)
 
