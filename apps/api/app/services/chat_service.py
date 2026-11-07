@@ -302,9 +302,9 @@ class ChatService:
         # 14. Stream tokens from LLM Gateway
         first_token = True
         ttft_ms = 0
-        streamer = await self.llm_gateway.stream(built_prompt.messages)
 
         try:
+            streamer = await self.llm_gateway.stream(built_prompt.messages)
             async for token in streamer:
                 if first_token:
                     ttft_ms = round((time.perf_counter() - overall_start) * 1000)
@@ -312,7 +312,46 @@ class ChatService:
                 yield f"event: token\ndata: {json.dumps({'text': token})}\n\n"
         except Exception as exc:
             log.error("llm_stream_error", error=str(exc))
-            raise
+            err_text = (
+                f"\n\n[LLM Service Notice: Unable to generate response ({exc}). "
+                "Please verify your LLM provider credentials and network connectivity.]"
+            )
+            yield f"event: token\ndata: {json.dumps({'text': err_text})}\n\n"
+
+            total_ms = round((time.perf_counter() - overall_start) * 1000)
+            usage_dict = {
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "cost_usd": 0.0,
+                "latency_ms": {
+                    "retrieval": retrieval_ms,
+                    "rerank": rerank_ms,
+                    "ttft": ttft_ms,
+                    "total": total_ms,
+                },
+            }
+            assistant_msg = Message(
+                id=ctx.assistant_message_id,
+                conversation_id=ctx.conversation_id,
+                role="assistant",
+                content=err_text.strip(),
+                citations=[],
+                selected_source_ids=ctx.selected_source_strs,
+                usage=usage_dict,
+            )
+            db.add(assistant_msg)
+            try:
+                await db.commit()
+            except Exception:
+                await db.rollback()
+
+            done_payload = {
+                "message_id": str(ctx.assistant_message_id),
+                "usage": usage_dict,
+                "error": str(exc),
+            }
+            yield f"event: done\ndata: {json.dumps(done_payload)}\n\n"
+            return
 
         if first_token:
             ttft_ms = round((time.perf_counter() - overall_start) * 1000)
