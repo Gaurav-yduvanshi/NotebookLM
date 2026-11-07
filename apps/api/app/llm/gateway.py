@@ -1,0 +1,232 @@
+"""Provider-agnostic async chat gateway with token and cost accounting."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from typing import Literal
+
+import httpx
+import tiktoken
+
+from app.core.config import Settings, settings
+from app.llm.providers.base import ChatProvider, ProviderReply
+from app.llm.providers.cohere import CohereProvider
+from app.llm.providers.ollama import OllamaProvider
+from app.llm.providers.openai import OpenAIProvider
+
+logger = logging.getLogger(__name__)
+ProviderName = Literal["openai", "cohere", "ollama"]
+
+# USD per million tokens. These are estimates; provider pricing changes over time.
+_DEFAULT_PRICING: dict[tuple[str, str], tuple[float, float]] = {
+    ("openai", "gpt-4o-mini"): (0.15, 0.60),
+    ("openai", "gpt-4o"): (2.50, 10.00),
+    ("cohere", "command-r"): (0.50, 1.50),
+    ("cohere", "command-r-plus"): (2.50, 10.00),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class TokenUsage:
+    """Usage and cost for one completion."""
+
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+    cost_usd: float
+    estimated_tokens: bool
+    pricing_known: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LLMResponse:
+    """Normalized completion result shared by all provider integrations."""
+
+    text: str
+    provider: str
+    model: str
+    usage: TokenUsage
+
+
+@dataclass(frozen=True, slots=True)
+class UsageTotals:
+    """Cumulative accounting totals for this gateway instance."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    cost_usd: float = 0.0
+    requests: int = 0
+
+
+class LLMGateway:
+    """Routes chat requests to OpenAI, Cohere, or Ollama.
+
+    Provider usage is preferred. If a provider omits token counts, tiktoken
+    estimates them locally and the response marks that estimate explicitly.
+    Cost rates are estimates from ``pricing_per_million``; unknown hosted model
+    rates are reported as zero with ``pricing_known=False`` rather than guessed.
+    """
+
+    def __init__(
+        self,
+        provider: ProviderName | None = None,
+        model: str | None = None,
+        *,
+        config: Settings | None = None,
+        http_transport: httpx.AsyncBaseTransport | None = None,
+        timeout_seconds: float | None = None,
+        max_retries: int | None = None,
+        retry_base_seconds: float = 0.25,
+        pricing_per_million: dict[str, tuple[float, float]] | None = None,
+        adapter: ChatProvider | None = None,
+    ) -> None:
+        self.config = config or settings
+        self.provider_name = provider or self.config.LLM_PROVIDER
+        self.model = model or self.config.LLM_MODEL
+        self.timeout_seconds = timeout_seconds or self.config.LLM_TIMEOUT_SECONDS
+        self.max_retries = self.config.LLM_MAX_RETRIES if max_retries is None else max_retries
+        if self.max_retries < 0:
+            raise ValueError("max_retries must be zero or greater")
+        self.retry_base_seconds = max(0.0, retry_base_seconds)
+        self._http_transport = http_transport
+        self._pricing_overrides = pricing_per_million or {}
+        self._totals = UsageTotals()
+        self._adapter = adapter or self._make_adapter()
+
+    def _make_adapter(self) -> ChatProvider:
+        if self.provider_name == "openai":
+            if not self.config.OPENAI_API_KEY:
+                raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
+            return OpenAIProvider(self.config.OPENAI_API_KEY)
+        if self.provider_name == "cohere":
+            if not self.config.COHERE_API_KEY:
+                raise ValueError("COHERE_API_KEY is required when LLM_PROVIDER=cohere")
+            return CohereProvider(self.config.COHERE_API_KEY)
+        if self.provider_name == "ollama":
+            return OllamaProvider(self.config.OLLAMA_BASE_URL)
+        raise ValueError(f"Unsupported LLM provider: {self.provider_name}")
+
+    async def complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float = 0.2,
+        max_tokens: int = 1024,
+    ) -> LLMResponse:
+        """Generate one non-streaming response and record usage/cost."""
+        if not messages:
+            raise ValueError("messages must contain at least one message")
+        if max_tokens <= 0:
+            raise ValueError("max_tokens must be greater than zero")
+        for message in messages:
+            if "role" not in message or "content" not in message:
+                raise ValueError("each message must contain role and content")
+
+        timeout = httpx.Timeout(self.timeout_seconds)
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            transport=self._http_transport,
+        ) as client:
+            reply = await self._complete_with_retries(
+                client,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+
+        usage = self._account_usage(messages, reply)
+        prior = self._totals
+        self._totals = UsageTotals(
+            input_tokens=prior.input_tokens + usage.input_tokens,
+            output_tokens=prior.output_tokens + usage.output_tokens,
+            total_tokens=prior.total_tokens + usage.total_tokens,
+            cost_usd=prior.cost_usd + usage.cost_usd,
+            requests=prior.requests + 1,
+        )
+        return LLMResponse(
+            text=reply.text,
+            provider=self.provider_name,
+            model=self.model,
+            usage=usage,
+        )
+
+    async def _complete_with_retries(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+    ) -> ProviderReply:
+        for attempt in range(self.max_retries + 1):
+            try:
+                return await self._adapter.complete(
+                    client,
+                    model=self.model,
+                    messages=messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+            except httpx.HTTPStatusError as exc:
+                retryable = exc.response.status_code == 429 or exc.response.status_code >= 500
+                if not retryable or attempt == self.max_retries:
+                    raise
+                delay = self.retry_base_seconds * (2**attempt)
+                retry_after = exc.response.headers.get("Retry-After")
+                if retry_after is not None:
+                    try:
+                        delay = max(delay, float(retry_after))
+                    except ValueError:
+                        logger.debug("Ignoring invalid Retry-After header %r", retry_after)
+                await asyncio.sleep(delay)
+            except httpx.TransportError:
+                if attempt == self.max_retries:
+                    raise
+                await asyncio.sleep(self.retry_base_seconds * (2**attempt))
+        raise RuntimeError("LLM retry loop exited unexpectedly")
+
+    def _account_usage(self, messages: list[dict[str, str]], reply: ProviderReply) -> TokenUsage:
+        estimated = reply.input_tokens is None or reply.output_tokens is None
+        input_tokens = (
+            reply.input_tokens if reply.input_tokens is not None else self._count_messages(messages)
+        )
+        output_tokens = (
+            reply.output_tokens if reply.output_tokens is not None else self._count_text(reply.text)
+        )
+        rates = self._pricing_overrides.get(self.model) or _DEFAULT_PRICING.get(
+            (self.provider_name, self.model)
+        )
+        if self.provider_name == "ollama":
+            cost_usd, pricing_known = 0.0, True
+        elif rates is None:
+            cost_usd, pricing_known = 0.0, False
+        else:
+            cost_usd = (input_tokens * rates[0] + output_tokens * rates[1]) / 1_000_000
+            pricing_known = True
+        return TokenUsage(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=input_tokens + output_tokens,
+            cost_usd=cost_usd,
+            estimated_tokens=estimated,
+            pricing_known=pricing_known,
+        )
+
+    def _count_messages(self, messages: list[dict[str, str]]) -> int:
+        # Include role overhead conservatively; this is a fallback, not provider billing.
+        return sum(self._count_text(message["role"]) + self._count_text(message["content"]) + 3
+                   for message in messages)
+
+    def _count_text(self, text: str) -> int:
+        try:
+            encoding = tiktoken.encoding_for_model(self.model)
+        except KeyError:
+            encoding = tiktoken.get_encoding("cl100k_base")
+        return len(encoding.encode(text))
+
+    @property
+    def usage_totals(self) -> UsageTotals:
+        """Return a snapshot of cumulative usage recorded by this gateway."""
+        return self._totals

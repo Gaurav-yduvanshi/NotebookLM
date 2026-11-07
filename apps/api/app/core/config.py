@@ -7,6 +7,7 @@ All application configuration lives here; import `settings` elsewhere.
 from __future__ import annotations
 
 from typing import Literal
+
 from pydantic import AnyHttpUrl, Field, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -55,6 +56,10 @@ class Settings(BaseSettings):
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
     # ── LLM Providers ────────────────────────────────────────────────────────
+    LLM_PROVIDER: Literal["openai", "cohere", "ollama"] = "openai"
+    LLM_MODEL: str = "gpt-4o-mini"
+    LLM_TIMEOUT_SECONDS: float = 60.0
+    LLM_MAX_RETRIES: int = 3
     OPENAI_API_KEY: str = ""
     COHERE_API_KEY: str = ""
     OLLAMA_BASE_URL: str = "http://localhost:11434"

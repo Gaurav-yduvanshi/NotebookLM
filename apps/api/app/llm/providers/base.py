@@ -1,0 +1,32 @@
+"""Shared types and protocol for chat-completion provider adapters."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Protocol
+
+import httpx
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderReply:
+    """Provider-normalized text and optional token counts."""
+
+    text: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class ChatProvider(Protocol):
+    """Minimal interface implemented by each LLM HTTP adapter."""
+
+    name: str
+
+    async def complete(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        model: str,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+    ) -> ProviderReply: ...
