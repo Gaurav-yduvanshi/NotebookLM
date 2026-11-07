@@ -1,0 +1,18 @@
+# Optional NVIDIA GPU configuration.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build -d
+services:
+  worker-ml:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.worker-ml
+    image: notebook-clone/worker-ml:gpu
+    environment:
+      PADDLE_USE_GPU: "1"
+      CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-0}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

@@ -237,11 +237,12 @@ services:
           memory: 6G
 
   # ── Celery Worker — ML/GPU (heavy) ────────────────────────────────────────
+  # Default is CPU-only. Overlay docker-compose.gpu.yml to select CUDA/Paddle GPU.
   worker-ml:
     build:
       context: .
-      dockerfile: infra/docker/Dockerfile.worker-ml
-    image: notebook-clone/worker-ml:dev
+      dockerfile: infra/docker/Dockerfile.worker-ml.cpu
+    image: notebook-clone/worker-ml:cpu
     container_name: notebook-worker-ml
     restart: unless-stopped
     depends_on:
@@ -261,9 +262,7 @@ services:
       S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
       S3_BUCKET_UPLOADS: notebook-uploads
       S3_BUCKET_SCRATCH: notebook-scratch
-      # Set to "0" to disable GPU and use CPU-only PaddleOCR
-      PADDLE_USE_GPU: ${PADDLE_USE_GPU:-0}
-      CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-0}
+      PADDLE_USE_GPU: "0"
       APP_ENV: development
       LOG_LEVEL: INFO
     volumes:
@@ -272,15 +271,6 @@ services:
       - ./apps/api/app/models:/app/app/models:ro
     networks:
       - backend
-    # Uncomment to enable GPU passthrough on NVIDIA hosts:
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [gpu]
-
   # ── Next.js 15 Frontend ───────────────────────────────────────────────────
   web:
     build:
