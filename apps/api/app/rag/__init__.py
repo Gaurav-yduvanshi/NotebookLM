@@ -1,5 +1,6 @@
 """Retrieval and reranking primitives for hybrid search and grounded generation."""
 
+from app.rag.embeddings import QueryEmbeddingProvider, get_embedding_provider
 from app.rag.parent_context import (
     ParentContext,
     PreloadedContext,
@@ -24,10 +25,12 @@ __all__ = [
     "ParentContext",
     "PreloadedContext",
     "PromptBuilder",
+    "QueryEmbeddingProvider",
     "QueryRewriter",
     "RerankResult",
     "RerankedChunk",
     "RetrievedChunk",
     "SiblingChildChunk",
+    "get_embedding_provider",
     "preload_parent_context",
 ]

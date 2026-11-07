@@ -1,0 +1,110 @@
+"""Query embedding provider for hybrid search vector retrieval."""
+from __future__ import annotations
+
+import hashlib
+import math
+import os
+from typing import Any
+
+import structlog
+
+from app.core.config import settings
+
+log = structlog.get_logger(__name__)
+
+_PROCESS_MODEL_CACHE: dict[str, Any] = {}
+
+
+class QueryEmbeddingProvider:
+    """Computes dense query embeddings for pgvector hybrid retrieval.
+
+    Attempts to lazily load SentenceTransformer if installed. Falls back
+    to a deterministic 1024-d unit vector generator matching the ingestion
+    embedder during unit tests or when running in lightweight CPU environments.
+    """
+
+    def __init__(
+        self,
+        model_id: str | None = None,
+        dim: int | None = None,
+    ) -> None:
+        self.model_id = model_id or settings.EMBEDDING_MODEL_ID
+        self.dim = dim or settings.EMBEDDING_DIM
+        self._model: Any = None
+        self._load_attempted = False
+
+    def _get_sentence_transformer(self) -> Any:
+        if self.model_id in _PROCESS_MODEL_CACHE:
+            return _PROCESS_MODEL_CACHE[self.model_id]
+
+        if self._load_attempted:
+            return self._model
+
+        self._load_attempted = True
+        try:
+            import torch
+            from sentence_transformers import SentenceTransformer  # type: ignore[import]
+
+            cpu_threads = max(1, min(4, (os.cpu_count() or 4) // 2))
+            torch.set_num_threads(cpu_threads)
+            log.info("loading_query_sentence_transformer", model=self.model_id)
+            model = SentenceTransformer(self.model_id, device="cpu")
+            _PROCESS_MODEL_CACHE[self.model_id] = model
+            self._model = model
+            log.info("query_sentence_transformer_loaded", model=self.model_id)
+        except Exception as exc:
+            log.debug(
+                "query_sentence_transformer_fallback",
+                reason=str(exc),
+                model=self.model_id,
+            )
+            self._model = None
+            _PROCESS_MODEL_CACHE[self.model_id] = None
+
+        return self._model
+
+    def get_query_embedding(self, query: str) -> list[float]:
+        """Compute a normalized 1024-d embedding vector for a search query string."""
+        if not query.strip():
+            return [0.0] * self.dim
+
+        if os.getenv("FAST_EMBEDDING_FALLBACK") == "1":
+            return self._generate_deterministic_vector(query.strip())
+
+        model = self._get_sentence_transformer()
+        if model is not None:
+            try:
+                raw_emb = model.encode(query, normalize_embeddings=True)
+                vec = [float(v) for v in raw_emb]
+                if len(vec) < self.dim:
+                    vec.extend([0.0] * (self.dim - len(vec)))
+                elif len(vec) > self.dim:
+                    vec = vec[: self.dim]
+                return vec
+            except Exception as exc:
+                log.warning("query_model_encode_failed_fallback", error=str(exc))
+
+        return self._generate_deterministic_vector(query.strip())
+
+    def _generate_deterministic_vector(self, text: str) -> list[float]:
+        """Generate a deterministic 1024-d unit vector from text sha256."""
+        seed_hash = hashlib.sha256(f"{self.model_id}:{text}".encode()).digest()
+        vec: list[float] = []
+        for i in range(self.dim):
+            byte_val = seed_hash[(i * 7) % len(seed_hash)]
+            val = math.sin((i + 1) * (byte_val + 1))
+            vec.append(val)
+
+        norm = math.sqrt(sum(x * x for x in vec)) or 1.0
+        return [round(x / norm, 6) for x in vec]
+
+
+_DEFAULT_PROVIDER: QueryEmbeddingProvider | None = None
+
+
+def get_embedding_provider() -> QueryEmbeddingProvider:
+    """Return application-wide singleton query embedding provider."""
+    global _DEFAULT_PROVIDER
+    if _DEFAULT_PROVIDER is None:
+        _DEFAULT_PROVIDER = QueryEmbeddingProvider()
+    return _DEFAULT_PROVIDER
