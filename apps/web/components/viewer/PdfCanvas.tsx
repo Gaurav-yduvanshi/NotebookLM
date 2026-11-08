@@ -21,13 +21,8 @@ if (typeof window !== "undefined" && !pdfjs.GlobalWorkerOptions.workerSrc) {
   pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 }
 
-export interface BoundingBoxHighlight {
-  id?: string;
-  page: number;
-  rect: [number, number, number, number]; // [x0, y0, x1, y1] in normalized [0, 1] visual space
-  color?: string; // Tailwind color or hex
-  label?: string;
-}
+import { HighlightLayer, type BoundingBoxHighlight } from "./HighlightLayer";
+export type { BoundingBoxHighlight };
 
 interface PdfCanvasProps {
   fileUrl: string | null;
@@ -237,40 +232,7 @@ export function PdfCanvas({
               />
 
               {/* ── Normalized Bounding Box Highlight Overlay Layer ───────────── */}
-              {currentPageHighlights.length > 0 && (
-                <div
-                  className="absolute inset-0 pointer-events-none z-10"
-                  style={{ width: "100%", height: "100%" }}
-                >
-                  {currentPageHighlights.map((hl, idx) => {
-                    const [x0, y0, x1, y1] = hl.rect;
-                    const left = `${Math.max(0, Math.min(100, x0 * 100))}%`;
-                    const top = `${Math.max(0, Math.min(100, y0 * 100))}%`;
-                    const width = `${Math.max(0, Math.min(100, (x1 - x0) * 100))}%`;
-                    const height = `${Math.max(0, Math.min(100, (y1 - y0) * 100))}%`;
-
-                    return (
-                      <div
-                        key={hl.id || `hl-${idx}`}
-                        className="absolute rounded border border-blue-400/80 bg-blue-500/25 transition-all animate-pulse"
-                        style={{
-                          left,
-                          top,
-                          width,
-                          height,
-                          boxShadow: "0 0 10px rgba(59, 130, 246, 0.4)",
-                        }}
-                      >
-                        {hl.label && (
-                          <span className="absolute -top-4 left-0 text-[9px] font-mono font-semibold bg-blue-600 text-white px-1 rounded shadow">
-                            {hl.label}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <HighlightLayer highlights={currentPageHighlights} />
             </div>
           </Document>
         )}

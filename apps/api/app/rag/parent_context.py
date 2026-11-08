@@ -208,12 +208,15 @@ async def preload_parent_context(
             continue
         citation_index, primary_child_id, best_score = parent_rank_info[pid]
         parent_id_to_citation_index[pid] = citation_index
+        p_id = uuid.UUID(str(row["id"])) if not isinstance(row["id"], uuid.UUID) else row["id"]
+        s_id = uuid.UUID(str(row["source_id"])) if not isinstance(row["source_id"], uuid.UUID) else row["source_id"]
+        nb_id = uuid.UUID(str(row["notebook_id"])) if not isinstance(row["notebook_id"], uuid.UUID) else row["notebook_id"]
         parents.append(
             ParentContext(
                 citation_index=citation_index,
-                parent_id=row["id"],
-                source_id=row["source_id"],
-                notebook_id=row["notebook_id"],
+                parent_id=p_id,
+                source_id=s_id,
+                notebook_id=nb_id,
                 source_title=row["source_title"],
                 section_path=row["section_path"],
                 text=row["text"],
@@ -231,21 +234,42 @@ async def preload_parent_context(
     }
     child_to_parent_index: dict[uuid.UUID, int] = {}
 
+    import json
+
     for ch in child_rows:
-        pid = ch["parent_id"]
+        raw_pid = ch["parent_id"]
+        try:
+            pid = uuid.UUID(str(raw_pid)) if not isinstance(raw_pid, uuid.UUID) else raw_pid
+        except Exception:
+            pid = raw_pid
+
         c_index = parent_id_to_citation_index.get(pid)
         if c_index is None:
             continue
+
+        raw_bboxes = ch["bboxes"]
+        if isinstance(raw_bboxes, str):
+            try:
+                bboxes = json.loads(raw_bboxes)
+            except Exception:
+                bboxes = None
+        else:
+            bboxes = raw_bboxes
+
+        ch_id = uuid.UUID(str(ch["id"])) if not isinstance(ch["id"], uuid.UUID) else ch["id"]
+        ch_src = uuid.UUID(str(ch["source_id"])) if not isinstance(ch["source_id"], uuid.UUID) else ch["source_id"]
+        ch_nb = uuid.UUID(str(ch["notebook_id"])) if not isinstance(ch["notebook_id"], uuid.UUID) else ch["notebook_id"]
+
         sibling = SiblingChildChunk(
-            id=ch["id"],
-            parent_id=ch["parent_id"],
-            source_id=ch["source_id"],
-            notebook_id=ch["notebook_id"],
+            id=ch_id,
+            parent_id=pid,
+            source_id=ch_src,
+            notebook_id=ch_nb,
             ordinal=ch["ordinal"],
             text=ch["text"],
             section_path=ch["section_path"],
             page_number=ch["page_number"],
-            bboxes=ch["bboxes"],
+            bboxes=bboxes,
             char_start=ch["char_start"],
             char_end=ch["char_end"],
             timestamp_start=ch["timestamp_start"],

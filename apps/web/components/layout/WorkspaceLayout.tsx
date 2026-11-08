@@ -22,7 +22,8 @@ import { Header } from "./Header";
 import { SourceList } from "../sources/SourceList";
 import { UploadModal } from "../sources/UploadModal";
 import { DocumentViewer } from "../viewer/DocumentViewer";
-import { Notebook, Source } from "../../lib/types";
+import { Notebook, Source, Citation } from "../../lib/types";
+import { type BoundingBoxHighlight } from "../viewer/HighlightLayer";
 import { api } from "../../lib/api";
 
 interface WorkspaceLayoutProps {
@@ -58,20 +59,31 @@ export function WorkspaceLayout({
     sources.length > 0 ? sources[0] : null
   );
 
+  // Active highlights and page navigation for DocumentViewer
+  const [activeHighlights, setActiveHighlights] = useState<BoundingBoxHighlight[]>([]);
+  const [initialViewerPage, setInitialViewerPage] = useState<number>(1);
+
   // Chat state
   const [question, setQuestion] = useState("");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [messages, setMessages] = useState<
-    Array<{ id: string; role: "user" | "assistant"; content: string }>
+    Array<{ id: string; role: "user" | "assistant"; content: string; citations?: Citation[] }>
   >([]);
 
   // Load prior messages if any exist
   React.useEffect(() => {
     api.getMessages(notebook.id)
-      .then((msgs) => {
+      .then((msgs: any) => {
         if (msgs && msgs.length > 0) {
-          setMessages(msgs.map((m) => ({ id: m.id, role: m.role, content: m.content })));
+          setMessages(
+            msgs.map((m: any) => ({
+              id: m.id,
+              role: m.role,
+              content: m.content,
+              citations: m.citations || [],
+            }))
+          );
           if (msgs[0].conversation_id) {
             setConversationId(msgs[0].conversation_id);
           }
@@ -260,6 +272,18 @@ export function WorkspaceLayout({
               )
             );
           },
+          onCitationVerify: (citation) => {
+            setMessages((prev) =>
+              prev.map((m) => {
+                if (m.id === tempAssistantId || (m.role === "assistant" && m === prev[prev.length - 1])) {
+                  const existing = m.citations || [];
+                  const updated = [...existing.filter((c) => c.marker !== citation.marker), citation];
+                  return { ...m, citations: updated };
+                }
+                return m;
+              })
+            );
+          },
           onDone: () => {
             setIsStreaming(false);
           },
@@ -280,6 +304,141 @@ export function WorkspaceLayout({
       console.error("Failed to start chat stream:", err);
       setIsStreaming(false);
     }
+  };
+
+  const handleCitationClick = (citation: Citation, markerNum: number) => {
+    // 1. If citation points to a specific source, switch activeSource
+    if (citation.source_id) {
+      const targetSource = sources.find((s) => s.id === citation.source_id);
+      if (targetSource) {
+        setActiveSource(targetSource);
+      }
+    }
+
+    // 2. Open viewer tab & expand right panel
+    setRightTab("viewer");
+    if (!rightOpen) setRightOpen(true);
+
+    // 3. Navigate to target page
+    const targetPage = citation.page || citation.locator?.page || 1;
+    setInitialViewerPage(targetPage);
+
+    // 4. Set active bounding box highlights to pulse on the PDF canvas
+    const rawBboxes = citation.bboxes || citation.locator?.bboxes;
+    if (rawBboxes && Array.isArray(rawBboxes) && rawBboxes.length > 0) {
+      const highlights: BoundingBoxHighlight[] = rawBboxes.map((b: any, i: number) => {
+        let rect: [number, number, number, number];
+        if (Array.isArray(b) && b.length >= 4) {
+          rect = [b[0], b[1], b[2], b[3]];
+        } else if (b && typeof b === "object" && "x0" in b) {
+          rect = [b.x0, b.y0, b.x1, b.y1];
+        } else {
+          rect = [0.1, 0.1, 0.9, 0.2];
+        }
+        return {
+          id: `cite-${markerNum}-${i}`,
+          page: targetPage,
+          rect,
+          label: `[${markerNum}]`,
+          quote: citation.quote,
+          active: true,
+        };
+      });
+      setActiveHighlights(highlights);
+    } else {
+      setActiveHighlights([
+        {
+          id: `cite-${markerNum}-general`,
+          page: targetPage,
+          rect: [0.05, 0.05, 0.95, 0.12],
+          label: `[${markerNum}]`,
+          quote: citation.quote,
+          active: true,
+        },
+      ]);
+    }
+  };
+
+  const renderMessageContent = (m: {
+    role: string;
+    content: string;
+    citations?: Citation[];
+  }) => {
+    if (!m.content) {
+      return isStreaming && m.role === "assistant" ? (
+        <span className="inline-block w-1.5 h-3 bg-blue-400 animate-pulse align-middle" />
+      ) : null;
+    }
+
+    if (m.role === "user") {
+      return <span>{m.content}</span>;
+    }
+
+    const citations = m.citations || [];
+    const parts = m.content.split(/(\[\d+\])/g);
+
+    return (
+      <span className="leading-relaxed">
+        {parts.map((part, idx) => {
+          const match = part.match(/^\[(\d+)\]$/);
+          if (!match) {
+            return <span key={idx}>{part}</span>;
+          }
+
+          const marker = parseInt(match[1], 10);
+          const cite = citations.find((c) => c.marker === marker);
+          const isVerified = cite ? cite.verified : true;
+          const isUnverified = cite && !cite.verified;
+
+          return (
+            <span key={idx} className="relative inline-block group mx-0.5 align-baseline">
+              <button
+                type="button"
+                onClick={() =>
+                  handleCitationClick(cite || { marker, verified: false }, marker)
+                }
+                className={`inline-flex items-center px-1.5 py-0.2 rounded font-mono text-[10px] font-bold transition-all shadow-sm ${
+                  isUnverified
+                    ? "bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 hover:border-amber-400"
+                    : "bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/40 hover:border-blue-400"
+                }`}
+                title={
+                  isUnverified
+                    ? cite?.reason || "Low empirical support"
+                    : `View source evidence [${marker}]`
+                }
+              >
+                [{marker}]
+              </button>
+
+              {/* Tooltip on badge hover */}
+              <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:flex flex-col z-30 w-64 p-2.5 rounded-lg bg-slate-900 border border-white/10 shadow-2xl text-[11px] font-sans text-slate-200">
+                <span className="font-mono text-[10px] font-semibold text-blue-400 mb-1">
+                  {isUnverified ? "⚠️ Low Support Warning" : `Evidence Block [${marker}]`}
+                  {cite?.page ? ` • Page ${cite.page}` : ""}
+                </span>
+                {cite?.quote ? (
+                  <span className="line-clamp-3 text-slate-300 italic text-[10px] leading-tight">
+                    &ldquo;{cite.quote}&rdquo;
+                  </span>
+                ) : isUnverified ? (
+                  <span className="text-amber-300 text-[10px]">
+                    {cite?.reason || "Claim confidence is below threshold"}
+                  </span>
+                ) : (
+                  <span className="text-slate-400 text-[10px]">
+                    Click to view highlighted passage in PDF viewer
+                  </span>
+                )}
+              </span>
+            </span>
+          );
+        })}
+        {isStreaming && m.role === "assistant" && (
+          <span className="inline-block w-1.5 h-3 bg-blue-400 animate-pulse align-middle ml-1" />
+        )}
+      </span>
+    );
   };
 
   const starterPrompts = [
@@ -431,11 +590,7 @@ export function WorkspaceLayout({
                             : "bg-white/[0.03] border border-white/[0.08] text-slate-200"
                         }`}
                       >
-                        {m.content ? (
-                          m.content
-                        ) : isStreaming ? (
-                          <span className="inline-block w-1.5 h-3 bg-blue-400 animate-pulse align-middle" />
-                        ) : null}
+                        {renderMessageContent(m)}
                       </div>
                     </div>
                   ))}
@@ -590,7 +745,11 @@ export function WorkspaceLayout({
                 ) : (
                   /* Document Viewer with PdfCanvas */
                   <div className="h-full flex flex-col">
-                    <DocumentViewer source={activeSource} />
+                    <DocumentViewer
+                      source={activeSource}
+                      highlights={activeHighlights}
+                      initialPage={initialViewerPage}
+                    />
                   </div>
                 )}
               </div>
