@@ -26,6 +26,7 @@ RUN pip install --upgrade pip && \
     "python-docx>=1.1" \
     "python-pptx>=0.6" \
     "trafilatura>=1.10" \
+    "youtube-transcript-api>=0.6" \
     "tiktoken>=0.7" \
     "paddlepaddle>=2.6" \
     "paddleocr>=2.8" \

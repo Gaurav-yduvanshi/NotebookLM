@@ -42,6 +42,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.orm import ChildChunk, Notebook, ParentChunk, Source
 from worker.celery_app import app
 from worker.ingestion import (
+    AudioParser,
     Block,
     ChildChunkData,
     DocxParser,
@@ -51,6 +52,7 @@ from worker.ingestion import (
     PyMuPDFParser,
     StructureAwareChunker,
     TrafilaturaWebParser,
+    YouTubeTranscriptParser,
     get_parser_for_filename,
     get_parser_for_source_type,
 )
@@ -253,6 +255,8 @@ def orchestrate_source_ingestion(source_id: str) -> None:
             mark_source_failed(source_id, f"Failed to fetch remote URL: {exc}")
             publish_event(source_id, "source.failed", error=str(exc))
             return
+    elif source.type == "youtube" and source.meta and source.meta.get("url"):
+        raw_bytes = source.meta["url"].encode("utf-8")
     else:
         log.error("source_missing_storage_key", source_id=source_id)
         mark_source_failed(source_id, "Source has no associated storage key or URL")
@@ -274,6 +278,10 @@ def orchestrate_source_ingestion(source_id: str) -> None:
         ext = ".pptx"
     elif source.type == "url":
         ext = ".html"
+    elif source.type == "youtube":
+        ext = ".youtube"
+    elif source.type == "audio":
+        ext = file_ext if (source.storage_key and file_ext) else ".mp3"
 
     # Cache raw file to /tmp for fast zero-copy memory-mapped parsing by chord workers
     local_tmp_path = f"/tmp/{source_id}{ext}"
@@ -405,6 +413,10 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
         target_ext = ".pptx"
     elif source.type == "url":
         target_ext = ".html"
+    elif source.type == "youtube":
+        target_ext = ".youtube"
+    elif source.type == "audio":
+        target_ext = file_ext if (source.storage_key and file_ext) else ".mp3"
 
     # Check /tmp for cached file with matching extension
     candidate_path = f"/tmp/{source_id}{target_ext}"
@@ -416,6 +428,8 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
             raw_bytes = download_s3_bytes(source.storage_key)
         elif source.type == "url" and source.meta and source.meta.get("url"):
             raw_bytes, _, _ = safe_fetch_url(source.meta["url"])
+        elif source.type == "youtube" and source.meta and source.meta.get("url"):
+            raw_bytes = source.meta["url"].encode("utf-8")
         else:
             raise ValueError(f"Source {source_id} missing storage key or valid URL")
 
@@ -443,6 +457,11 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
     elif isinstance(parser, TrafilaturaWebParser):
         target_url = source.meta.get("url") if source.meta else None
         blocks = parser.parse(parse_target, url=target_url)
+    elif isinstance(parser, YouTubeTranscriptParser):
+        target_url = (source.meta or {}).get("url") or (raw_bytes.decode("utf-8") if raw_bytes else "")
+        blocks = parser.parse(target_url, source_title=source.title)
+    elif isinstance(parser, AudioParser):
+        blocks = parser.parse(parse_target, source_title=source.title, file_ext=target_ext)
     else:
         blocks = parser.parse(parse_target)
 

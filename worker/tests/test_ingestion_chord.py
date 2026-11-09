@@ -141,6 +141,78 @@ def test_extract_page_batch_url_success() -> None:
         assert any("Test content." in b["text"] or "Web Pipeline" in b.get("heading_path", []) for b in blocks_data)
 
 
+def test_extract_page_batch_youtube_success() -> None:
+    """extract_page_batch handles YouTube sources and dispatches YouTubeTranscriptParser."""
+    mock_source = MagicMock()
+    mock_source.type = "youtube"
+    mock_source.storage_key = None
+    mock_source.title = "Sample YouTube Video"
+    mock_source.meta = {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
+
+    mock_redis = MagicMock()
+    mock_blocks = [
+        Block(
+            text="YouTube speech caption line.",
+            kind="transcript",
+            heading_path=["Sample YouTube Video"],
+            time_span=(0.0, 5.0),
+        )
+    ]
+
+    with patch("worker.tasks.ingestion_tasks.run_async", return_value=mock_source), \
+         patch("worker.ingestion.parsers.youtube.YouTubeTranscriptParser.parse", return_value=mock_blocks), \
+         patch("worker.tasks.ingestion_tasks.get_redis_client", return_value=mock_redis), \
+         patch("worker.tasks.ingestion_tasks.increment_source_units", return_value=(1, 2)), \
+         patch("worker.tasks.ingestion_tasks.publish_event"):
+
+        scratch_key = extract_page_batch("source-yt-1", 0, [1])
+        assert scratch_key == "scratch:source-yt-1:batch:0"
+        mock_redis.set.assert_called_once()
+        args, _ = mock_redis.set.call_args
+        blocks_data = json.loads(args[1])
+        assert len(blocks_data) == 1
+        assert blocks_data[0]["text"] == "YouTube speech caption line."
+        assert blocks_data[0]["kind"] == "transcript"
+        assert blocks_data[0]["time_span"] == [0.0, 5.0]
+
+
+def test_extract_page_batch_audio_success() -> None:
+    """extract_page_batch handles Audio sources and dispatches AudioParser."""
+    mock_source = MagicMock()
+    mock_source.type = "audio"
+    mock_source.storage_key = "uploads/voice_note.mp3"
+    mock_source.title = "Voice Note"
+    mock_source.meta = {}
+
+    mock_redis = MagicMock()
+    mock_blocks = [
+        Block(
+            text="Transcribed speech audio content.",
+            kind="transcript",
+            heading_path=["Voice Note"],
+            time_span=(1.2, 8.4),
+        )
+    ]
+
+    with patch("worker.tasks.ingestion_tasks.run_async", return_value=mock_source), \
+         patch("worker.tasks.ingestion_tasks.download_s3_bytes", return_value=b"fake-audio-bytes"), \
+         patch("worker.ingestion.parsers.audio.AudioParser.parse", return_value=mock_blocks), \
+         patch("worker.tasks.ingestion_tasks.get_redis_client", return_value=mock_redis), \
+         patch("worker.tasks.ingestion_tasks.increment_source_units", return_value=(1, 2)), \
+         patch("worker.tasks.ingestion_tasks.publish_event"):
+
+        scratch_key = extract_page_batch("source-audio-1", 0, [1])
+        assert scratch_key == "scratch:source-audio-1:batch:0"
+        mock_redis.set.assert_called_once()
+        args, _ = mock_redis.set.call_args
+        blocks_data = json.loads(args[1])
+        assert len(blocks_data) == 1
+        assert blocks_data[0]["text"] == "Transcribed speech audio content."
+        assert blocks_data[0]["kind"] == "transcript"
+        assert blocks_data[0]["time_span"] == [1.2, 8.4]
+
+
+
 def test_chunk_and_dispatch_embeddings_coordinator() -> None:
     """Coordinator loads scratch keys, chunks document, inserts parents, and dispatches Stage 2."""
     mock_source = MagicMock()

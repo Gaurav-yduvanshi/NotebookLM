@@ -128,6 +128,25 @@ def test_default_registry_has_pptx_and_url() -> None:
     assert isinstance(get_parser_for_mime("text/html"), TrafilaturaWebParser)
 
 
+def test_default_registry_has_youtube_and_audio() -> None:
+    """Verify YouTubeTranscriptParser and AudioParser are registered in default registry."""
+    from worker.ingestion.parsers import AudioParser, YouTubeTranscriptParser
+
+    # YouTube
+    assert isinstance(get_parser_for_source_type("youtube"), YouTubeTranscriptParser)
+    assert isinstance(get_parser_for_filename("video.youtube"), YouTubeTranscriptParser)
+
+    # Audio
+    assert isinstance(get_parser_for_source_type("audio"), AudioParser)
+    assert isinstance(get_parser_for_filename("lecture.mp3"), AudioParser)
+    assert isinstance(get_parser_for_filename("recording.wav"), AudioParser)
+    assert isinstance(get_parser_for_filename("voice.m4a"), AudioParser)
+    assert isinstance(get_parser_for_filename("track.flac"), AudioParser)
+    assert isinstance(get_parser_for_filename("audio.ogg"), AudioParser)
+    assert isinstance(get_parser_for_mime("audio/mpeg"), AudioParser)
+    assert isinstance(get_parser_for_mime("audio/wav"), AudioParser)
+
+
 def test_register_parser_decorator() -> None:
     """Test custom registration decorator."""
     custom_reg = ParserRegistry()
