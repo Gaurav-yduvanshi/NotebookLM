@@ -29,6 +29,10 @@ try:
     import docx
 except ImportError:
     docx = None
+try:
+    import pptx
+except ImportError:
+    pptx = None
 import pymupdf
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,12 +47,15 @@ from worker.ingestion import (
     DocxParser,
     EmbeddingBatcher,
     ParentChunkData,
+    PptxParser,
     PyMuPDFParser,
     StructureAwareChunker,
+    TrafilaturaWebParser,
     get_parser_for_filename,
     get_parser_for_source_type,
 )
 from worker.ingestion.events import get_redis_client, publish_source_event
+from worker.ingestion.ssrf_transport import safe_fetch_url
 
 log = structlog.get_logger(__name__)
 
@@ -169,7 +176,7 @@ def chunk_list(lst: list, size: int) -> list[list]:
 
 def _clean_up_tmp_file(source_id: str) -> None:
     """Safely remove temporary cached files across supported formats."""
-    for ext in (".pdf", ".docx", ".doc", ".tmp"):
+    for ext in (".pdf", ".docx", ".doc", ".pptx", ".ppt", ".html", ".htm", ".tmp"):
         local_path = f"/tmp/{source_id}{ext}"
         try:
             if os.path.exists(local_path):
@@ -225,18 +232,28 @@ def orchestrate_source_ingestion(source_id: str) -> None:
         publish_event(source_id, "source.failed", error="Source record not found")
         return
 
-    if not source.storage_key:
+    raw_bytes: bytes | None = None
+    if source.storage_key:
+        try:
+            raw_bytes = download_s3_bytes(source.storage_key)
+        except Exception as exc:
+            log.error("s3_download_failed", source_id=source_id, key=source.storage_key, error=str(exc))
+            mark_source_failed(source_id, f"Failed to download source file: {exc}")
+            publish_event(source_id, "source.failed", error=str(exc))
+            return
+    elif source.type == "url" and source.meta and source.meta.get("url"):
+        try:
+            url_to_fetch = source.meta["url"]
+            raw_bytes, resp_headers, final_url = safe_fetch_url(url_to_fetch)
+        except Exception as exc:
+            log.error("url_fetch_failed", source_id=source_id, url=source.meta.get("url"), error=str(exc))
+            mark_source_failed(source_id, f"Failed to fetch remote URL: {exc}")
+            publish_event(source_id, "source.failed", error=str(exc))
+            return
+    else:
         log.error("source_missing_storage_key", source_id=source_id)
-        mark_source_failed(source_id, "Source has no associated storage key")
-        publish_event(source_id, "source.failed", error="Source has no file in storage")
-        return
-
-    try:
-        raw_bytes = download_s3_bytes(source.storage_key)
-    except Exception as exc:
-        log.error("s3_download_failed", source_id=source_id, key=source.storage_key, error=str(exc))
-        mark_source_failed(source_id, f"Failed to download source file: {exc}")
-        publish_event(source_id, "source.failed", error=str(exc))
+        mark_source_failed(source_id, "Source has no associated storage key or URL")
+        publish_event(source_id, "source.failed", error="Source has no file or URL in storage")
         return
 
     # Compute content hash
@@ -250,6 +267,10 @@ def orchestrate_source_ingestion(source_id: str) -> None:
             ext = file_ext
     elif source.type == "docx":
         ext = ".docx"
+    elif source.type == "pptx":
+        ext = ".pptx"
+    elif source.type == "url":
+        ext = ".html"
 
     # Cache raw file to /tmp for fast zero-copy memory-mapped parsing by chord workers
     local_tmp_path = f"/tmp/{source_id}{ext}"
@@ -268,6 +289,21 @@ def orchestrate_source_ingestion(source_id: str) -> None:
             doc.close()
         except Exception as exc:
             log.warning("pymupdf_page_count_failed", error=str(exc))
+            total_pages = 1
+        batch_size = PAGE_BATCH_SIZE
+        page_batches = [
+            (idx, list(range(i, min(i + batch_size, total_pages + 1))))
+            for idx, i in enumerate(range(1, total_pages + 1, batch_size))
+        ]
+    elif source.type == "pptx" or ext in (".pptx", ".ppt"):
+        if pptx is not None:
+            try:
+                prs = pptx.Presentation(io.BytesIO(raw_bytes))
+                total_pages = max(1, len(prs.slides))
+            except Exception as exc:
+                log.warning("pptx_slide_count_failed", error=str(exc))
+                total_pages = 1
+        else:
             total_pages = 1
         batch_size = PAGE_BATCH_SIZE
         page_batches = [
@@ -348,23 +384,38 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
     log.info("extract_page_batch.start", source_id=source_id, batch_idx=batch_idx, pages=pages)
 
     source = run_async(_async_get_source(source_id))
-    if not source or not source.storage_key:
-        raise ValueError(f"Source {source_id} missing storage key")
+    if not source:
+        raise ValueError(f"Source {source_id} not found")
 
     raw_bytes: bytes | None = None
     local_path: str | None = None
 
-    # Check /tmp for any cached source file
-    _, ext = os.path.splitext(source.storage_key.lower()) if source.storage_key else ("", ".pdf")
-    candidate_paths = [f"/tmp/{source_id}{ext}", f"/tmp/{source_id}.pdf", f"/tmp/{source_id}.docx"]
-    for cp in candidate_paths:
-        if os.path.exists(cp):
-            local_path = cp
-            break
+    # Determine expected file extension from storage_key or source.type
+    target_ext = ".pdf"
+    if source.storage_key:
+        _, file_ext = os.path.splitext(source.storage_key.lower())
+        if file_ext:
+            target_ext = file_ext
+    elif source.type == "docx":
+        target_ext = ".docx"
+    elif source.type == "pptx":
+        target_ext = ".pptx"
+    elif source.type == "url":
+        target_ext = ".html"
+
+    # Check /tmp for cached file with matching extension
+    candidate_path = f"/tmp/{source_id}{target_ext}"
+    if os.path.exists(candidate_path):
+        local_path = candidate_path
 
     if not local_path or not os.path.exists(local_path):
-        raw_bytes = download_s3_bytes(source.storage_key)
-        target_ext = ext or (".docx" if source.type == "docx" else ".pdf")
+        if source.storage_key:
+            raw_bytes = download_s3_bytes(source.storage_key)
+        elif source.type == "url" and source.meta and source.meta.get("url"):
+            raw_bytes, _, _ = safe_fetch_url(source.meta["url"])
+        else:
+            raise ValueError(f"Source {source_id} missing storage key or valid URL")
+
         local_path = f"/tmp/{source_id}{target_ext}"
         try:
             with open(local_path, "wb") as f:
@@ -384,6 +435,11 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
     parse_target = local_path if (local_path and os.path.exists(local_path)) else (raw_bytes or b"")
     if isinstance(parser, PyMuPDFParser):
         blocks = parser.parse(parse_target, pages=pages)
+    elif isinstance(parser, PptxParser):
+        blocks = parser.parse(parse_target, slides=pages)
+    elif isinstance(parser, TrafilaturaWebParser):
+        target_url = source.meta.get("url") if source.meta else None
+        blocks = parser.parse(parse_target, url=target_url)
     else:
         blocks = parser.parse(parse_target)
 

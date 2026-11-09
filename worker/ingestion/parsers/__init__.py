@@ -14,7 +14,9 @@ from worker.ingestion.parsers.base import (
 )
 from worker.ingestion.parsers.docx import DocxParser
 from worker.ingestion.parsers.pdf import PyMuPDFParser
+from worker.ingestion.parsers.pptx import PptxParser
 from worker.ingestion.parsers.tables import RawTable, TableExtractor
+from worker.ingestion.parsers.url import TrafilaturaWebParser
 
 __all__ = [
     "BaseParser",
@@ -26,6 +28,8 @@ __all__ = [
     "get_parser_for_mime",
     "PyMuPDFParser",
     "DocxParser",
+    "PptxParser",
+    "TrafilaturaWebParser",
     "TableExtractor",
     "RawTable",
 ]

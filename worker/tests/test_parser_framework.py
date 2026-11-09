@@ -104,6 +104,30 @@ def test_default_registry_has_pymupdf() -> None:
     assert isinstance(by_mime, PyMuPDFParser)
 
 
+def test_default_registry_has_pptx_and_url() -> None:
+    """Verify PptxParser and TrafilaturaWebParser are registered in the default registry."""
+    from worker.ingestion.parsers import DocxParser, PptxParser, TrafilaturaWebParser
+
+    # DOCX
+    assert isinstance(get_parser_for_source_type("docx"), DocxParser)
+    assert isinstance(get_parser_for_filename("report.docx"), DocxParser)
+
+    # PPTX
+    assert isinstance(get_parser_for_source_type("pptx"), PptxParser)
+    assert isinstance(get_parser_for_filename("slides.pptx"), PptxParser)
+    assert isinstance(get_parser_for_filename("presentation.ppt"), PptxParser)
+    assert isinstance(
+        get_parser_for_mime("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        PptxParser,
+    )
+
+    # URL / HTML
+    assert isinstance(get_parser_for_source_type("url"), TrafilaturaWebParser)
+    assert isinstance(get_parser_for_filename("article.html"), TrafilaturaWebParser)
+    assert isinstance(get_parser_for_filename("page.htm"), TrafilaturaWebParser)
+    assert isinstance(get_parser_for_mime("text/html"), TrafilaturaWebParser)
+
+
 def test_register_parser_decorator() -> None:
     """Test custom registration decorator."""
     custom_reg = ParserRegistry()
