@@ -175,6 +175,32 @@ class TestSourceConfirm:
         assert source_resp.json()["type"] == "url"
         assert source_resp.json()["meta"]["url"] == "https://en.wikipedia.org/wiki/Artificial_intelligence"
 
+    async def test_confirm_ssrf_prohibited_url(
+        self,
+        client: AsyncClient,
+        auth_headers: dict[str, str],
+        user_a_notebook: str,
+    ):
+        upload_resp = await client.post(
+            f"/notebooks/{user_a_notebook}/sources/upload-url",
+            headers=auth_headers,
+            json={
+                "filename": "web_article.html",
+                "size": 1024,
+                "mime_type": "text/html",
+            },
+        )
+        source_id = upload_resp.json()["source_id"]
+
+        # Confirm with private IP URL should be rejected with 400
+        confirm_resp = await client.post(
+            f"/sources/{source_id}/confirm",
+            headers=auth_headers,
+            json={"url": "http://169.254.169.254/latest/meta-data/"},
+        )
+        assert confirm_resp.status_code == 400
+        assert "Invalid or prohibited URL" in confirm_resp.json()["detail"]
+
     async def test_confirm_tenant_isolation(
         self,
         client: AsyncClient,

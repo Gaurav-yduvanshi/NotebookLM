@@ -157,6 +157,22 @@ async def confirm_source_upload(
         )
 
     if url:
+        from app.core.ssrf_transport import (
+            SSRFProtectionError,
+            async_resolve_and_validate_hostname,
+            validate_target_url,
+        )
+
+        try:
+            _, hostname, port = validate_target_url(url)
+            await async_resolve_and_validate_hostname(hostname, port)
+        except SSRFProtectionError as exc:
+            log.warning("source_url_ssrf_blocked", url=url, reason=str(exc))
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid or prohibited URL: {exc}",
+            ) from exc
+
         current_meta = dict(source.meta or {})
         current_meta["url"] = url
         source.meta = current_meta
