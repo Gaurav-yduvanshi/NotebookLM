@@ -10,13 +10,32 @@ from worker.ingestion.chunker import (
 )
 from worker.ingestion.embedder import EmbeddingBatcher, EmbeddingModelProvider
 from worker.ingestion.models import Block, BlockKind
-from worker.ingestion.parsers.pdf import PyMuPDFParser
-from worker.ingestion.parsers.tables import RawTable, TableExtractor
+from worker.ingestion.parsers import (
+    BaseParser,
+    DocxParser,
+    ParserRegistry,
+    PyMuPDFParser,
+    RawTable,
+    TableExtractor,
+    default_registry,
+    get_parser_for_filename,
+    get_parser_for_mime,
+    get_parser_for_source_type,
+    register_parser,
+)
 
 __all__ = [
     "Block",
     "BlockKind",
+    "BaseParser",
+    "ParserRegistry",
+    "default_registry",
+    "register_parser",
+    "get_parser_for_source_type",
+    "get_parser_for_filename",
+    "get_parser_for_mime",
     "PyMuPDFParser",
+    "DocxParser",
     "TableExtractor",
     "RawTable",
     "StructureAwareChunker",
