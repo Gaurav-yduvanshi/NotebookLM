@@ -22,6 +22,7 @@ from typing import Any
 import pymupdf
 
 from worker.ingestion.models import Block, BlockKind
+from worker.ingestion.parsers.base import BaseParser, register_parser
 from worker.ingestion.parsers.tables import RawTable, TableExtractor
 
 
@@ -48,8 +49,14 @@ def rect_area(r: tuple[float, float, float, float]) -> float:
     return w * h
 
 
-class PyMuPDFParser:
+@register_parser("pdf", extensions=[".pdf"], mime_types=["application/pdf"])
+class PyMuPDFParser(BaseParser):
     """Rotation-safe PDF parser extracting normalized text blocks, headings, and tables."""
+
+    name = "pymupdf"
+    supported_types = ("pdf",)
+    supported_extensions = (".pdf",)
+    supported_mime_types = ("application/pdf",)
 
     def __init__(
         self,
