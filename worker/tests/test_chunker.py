@@ -174,3 +174,40 @@ def test_sliding_sentence_overlap() -> None:
         overlap = c1_sentences.intersection(c2_sentences)
         assert len(overlap) >= 1, f"Child {i} and {i+1} must share overlapping sentences"
 
+
+def test_chunker_propagates_media_timestamps() -> None:
+    """Verify child chunks aggregate second-level timestamp locators from transcript blocks."""
+    blocks = [
+        Block(
+            text="Welcome to the lecture on deep learning architectures.",
+            kind="transcript",
+            heading_path=["YouTube: Lecture 1"],
+            time_span=(0.0, 15.5),
+        ),
+        Block(
+            text="In this section, we examine the evolution of transformers.",
+            kind="transcript",
+            heading_path=["YouTube: Lecture 1"],
+            time_span=(15.5, 38.2),
+        ),
+        Block(
+            text="Notice how self-attention scales quadratically with sequence length.",
+            kind="transcript",
+            heading_path=["YouTube: Lecture 1"],
+            time_span=(38.2, 59.0),
+        ),
+    ]
+
+    chunker = StructureAwareChunker(min_parent_tokens=20, max_parent_tokens=100)
+    parents, children = chunker.chunk(blocks, source_title="Lecture 1")
+
+    assert len(children) >= 1
+    child = children[0]
+    assert child.timestamp_start == 0.0
+    assert child.timestamp_end is not None
+    assert child.timestamp_end >= 38.0
+    child_dict = child.to_dict()
+    assert child_dict["timestamp_start"] == 0.0
+    assert child_dict["timestamp_end"] == child.timestamp_end
+
+

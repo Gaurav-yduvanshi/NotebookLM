@@ -176,7 +176,10 @@ def chunk_list(lst: list, size: int) -> list[list]:
 
 def _clean_up_tmp_file(source_id: str) -> None:
     """Safely remove temporary cached files across supported formats."""
-    for ext in (".pdf", ".docx", ".doc", ".pptx", ".ppt", ".html", ".htm", ".tmp"):
+    for ext in (
+        ".pdf", ".docx", ".doc", ".pptx", ".ppt", ".html", ".htm",
+        ".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".youtube", ".tmp",
+    ):
         local_path = f"/tmp/{source_id}{ext}"
         try:
             if os.path.exists(local_path):
@@ -607,6 +610,8 @@ def embed_and_index_batch(self: Any, source_id: str, child_batch: list[dict]) ->
                     bboxes=c.get("bboxes"),
                     char_start=c.get("char_start"),
                     char_end=c.get("char_end"),
+                    timestamp_start=c.get("timestamp_start"),
+                    timestamp_end=c.get("timestamp_end"),
                     chunk_hash=chash,
                 )
                 session.add(record)

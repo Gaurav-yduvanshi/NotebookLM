@@ -73,6 +73,8 @@ class ChildChunkData:
     token_count: int
     chunk_hash: str
     embedding_input: str
+    timestamp_start: float | None = None
+    timestamp_end: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -85,6 +87,8 @@ class ChildChunkData:
             "bboxes": self.bboxes,
             "char_start": self.char_start,
             "char_end": self.char_end,
+            "timestamp_start": self.timestamp_start,
+            "timestamp_end": self.timestamp_end,
             "token_count": self.token_count,
             "chunk_hash": self.chunk_hash,
             "embedding_input": self.embedding_input,
@@ -377,6 +381,8 @@ class StructureAwareChunker:
         matched_pages: list[int] = []
         char_starts: list[int] = []
         char_ends: list[int] = []
+        time_starts: list[float] = []
+        time_ends: list[float] = []
 
         for b in parent.blocks:
             # Check if block text has any overlap with child_text
@@ -403,10 +409,16 @@ class StructureAwareChunker:
                     char_starts.append(b.char_span[0])
                     char_ends.append(b.char_span[1])
 
+                if b.time_span:
+                    time_starts.append(b.time_span[0])
+                    time_ends.append(b.time_span[1])
+
         # Primary page number
         page_number = matched_pages[0] if matched_pages else parent.page_start
         char_start = min(char_starts) if char_starts else None
         char_end = max(char_ends) if char_ends else None
+        timestamp_start = round(min(time_starts), 2) if time_starts else None
+        timestamp_end = round(max(time_ends), 2) if time_ends else None
 
         # Contextualized embedding input:
         # f"[Document: {source_title} | Section: {section_path}] {child.text}"
@@ -426,6 +438,8 @@ class StructureAwareChunker:
             bboxes=bboxes,
             char_start=char_start,
             char_end=char_end,
+            timestamp_start=timestamp_start,
+            timestamp_end=timestamp_end,
             token_count=child_tokens,
             chunk_hash=chunk_hash,
             embedding_input=embedding_input,
