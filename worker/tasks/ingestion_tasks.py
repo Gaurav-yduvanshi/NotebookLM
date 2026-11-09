@@ -25,6 +25,10 @@ from typing import Any, Coroutine
 import boto3
 from botocore.config import Config
 from celery import chord, shared_task
+try:
+    import docx
+except ImportError:
+    docx = None
 import pymupdf
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,10 +40,13 @@ from worker.celery_app import app
 from worker.ingestion import (
     Block,
     ChildChunkData,
+    DocxParser,
     EmbeddingBatcher,
     ParentChunkData,
     PyMuPDFParser,
     StructureAwareChunker,
+    get_parser_for_filename,
+    get_parser_for_source_type,
 )
 from worker.ingestion.events import get_redis_client, publish_source_event
 
@@ -160,6 +167,17 @@ def chunk_list(lst: list, size: int) -> list[list]:
     return [lst[i : i + size] for i in range(0, len(lst), size)]
 
 
+def _clean_up_tmp_file(source_id: str) -> None:
+    """Safely remove temporary cached files across supported formats."""
+    for ext in (".pdf", ".docx", ".doc", ".tmp"):
+        local_path = f"/tmp/{source_id}{ext}"
+        try:
+            if os.path.exists(local_path):
+                os.remove(local_path)
+        except Exception:
+            pass
+
+
 # ── Error Callback ────────────────────────────────────────────────────────────
 
 @app.task(queue="ingest_io", name="worker.tasks.ingestion_tasks.handle_ingestion_failure")
@@ -177,12 +195,7 @@ def handle_ingestion_failure(request: Any, exc: Exception, traceback: str, sourc
     )
     mark_source_failed(source_id, error=error_msg)
     publish_event(source_id, "source.failed", error=error_msg)
-    try:
-        local_path = f"/tmp/{source_id}.pdf"
-        if os.path.exists(local_path):
-            os.remove(local_path)
-    except Exception:
-        pass
+    _clean_up_tmp_file(source_id)
 
 
 # ── Stage 0: Orchestrator ─────────────────────────────────────────────────────
@@ -229,17 +242,26 @@ def orchestrate_source_ingestion(source_id: str) -> None:
     # Compute content hash
     content_hash = hashlib.sha256(raw_bytes).hexdigest()
 
+    # Determine file extension
+    ext = ".pdf"
+    if source.storage_key:
+        _, file_ext = os.path.splitext(source.storage_key.lower())
+        if file_ext:
+            ext = file_ext
+    elif source.type == "docx":
+        ext = ".docx"
+
     # Cache raw file to /tmp for fast zero-copy memory-mapped parsing by chord workers
-    local_tmp_path = f"/tmp/{source_id}.pdf"
+    local_tmp_path = f"/tmp/{source_id}{ext}"
     try:
         with open(local_tmp_path, "wb") as f:
             f.write(raw_bytes)
     except Exception as exc:
         log.warning("local_tmp_cache_write_failed", error=str(exc))
 
-    # Detect page count
+    # Detect unit / page count
     total_pages = 1
-    if source.type == "pdf" or source.storage_key.lower().endswith(".pdf"):
+    if source.type == "pdf" or ext == ".pdf":
         try:
             doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
             total_pages = max(1, len(doc))
@@ -247,6 +269,26 @@ def orchestrate_source_ingestion(source_id: str) -> None:
         except Exception as exc:
             log.warning("pymupdf_page_count_failed", error=str(exc))
             total_pages = 1
+        batch_size = PAGE_BATCH_SIZE
+        page_batches = [
+            (idx, list(range(i, min(i + batch_size, total_pages + 1))))
+            for idx, i in enumerate(range(1, total_pages + 1, batch_size))
+        ]
+    elif source.type == "docx" or ext in (".docx", ".doc"):
+        if docx is not None:
+            try:
+                bio = io.BytesIO(raw_bytes)
+                docx_doc = docx.Document(bio)
+                body_elems = len(docx_doc.element.body)
+                total_pages = max(1, body_elems // 4)
+            except Exception as exc:
+                log.warning("docx_unit_count_failed", error=str(exc))
+                total_pages = 1
+        else:
+            total_pages = 1
+        page_batches = [(0, [1])]
+    else:
+        page_batches = [(0, [1])]
 
     # Save content_hash and total_pages meta
     async def _update_meta() -> None:
@@ -262,13 +304,6 @@ def orchestrate_source_ingestion(source_id: str) -> None:
             await session.commit()
 
     run_async(_update_meta())
-
-    batch_size = PAGE_BATCH_SIZE
-    # 1-indexed page batches for PyMuPDFParser
-    page_batches = [
-        (idx, list(range(i, min(i + batch_size, total_pages + 1))))
-        for idx, i in enumerate(range(1, total_pages + 1, batch_size))
-    ]
 
     total_units = total_pages * 2  # 50% extraction weight, 50% embedding weight
     set_source_units(source_id, total_units=total_units, status="parsing")
@@ -305,8 +340,9 @@ def orchestrate_source_ingestion(source_id: str) -> None:
 )
 def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[int]) -> str:
     """
-    Extract text blocks and bounding boxes from a batch of pages.
-    - Uses PyMuPDF with rotation-safe bbox transformation.
+    Extract text blocks and locators from a source batch.
+    - PDF: PyMuPDF with rotation-safe bbox transformation.
+    - DOCX: DocxParser with GFM table conversion and character-span locators.
     - Serializes list[Block] to JSON in Redis scratch key.
     """
     log.info("extract_page_batch.start", source_id=source_id, batch_idx=batch_idx, pages=pages)
@@ -315,17 +351,41 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
     if not source or not source.storage_key:
         raise ValueError(f"Source {source_id} missing storage key")
 
-    local_path = f"/tmp/{source_id}.pdf"
-    if not os.path.exists(local_path):
+    raw_bytes: bytes | None = None
+    local_path: str | None = None
+
+    # Check /tmp for any cached source file
+    _, ext = os.path.splitext(source.storage_key.lower()) if source.storage_key else ("", ".pdf")
+    candidate_paths = [f"/tmp/{source_id}{ext}", f"/tmp/{source_id}.pdf", f"/tmp/{source_id}.docx"]
+    for cp in candidate_paths:
+        if os.path.exists(cp):
+            local_path = cp
+            break
+
+    if not local_path or not os.path.exists(local_path):
         raw_bytes = download_s3_bytes(source.storage_key)
+        target_ext = ext or (".docx" if source.type == "docx" else ".pdf")
+        local_path = f"/tmp/{source_id}{target_ext}"
         try:
             with open(local_path, "wb") as f:
                 f.write(raw_bytes)
         except Exception:
             pass
 
-    parser = PyMuPDFParser()
-    blocks = parser.parse(local_path if os.path.exists(local_path) else raw_bytes, pages=pages)
+    # Resolve parser from registry
+    try:
+        if source.type:
+            parser = get_parser_for_source_type(source.type)
+        else:
+            parser = get_parser_for_filename(source.storage_key or f"{source_id}.pdf")
+    except Exception:
+        parser = PyMuPDFParser()
+
+    parse_target = local_path if (local_path and os.path.exists(local_path)) else (raw_bytes or b"")
+    if isinstance(parser, PyMuPDFParser):
+        blocks = parser.parse(parse_target, pages=pages)
+    else:
+        blocks = parser.parse(parse_target)
 
     scratch_key = f"scratch:{source_id}:batch:{batch_idx}"
     blocks_payload = json.dumps([b.to_dict() for b in blocks])
@@ -574,10 +634,5 @@ def finalize_source_ingestion(batch_counts: list[int], source_id: str) -> None:
         log.warning("scratch_cleanup_failed", error=str(exc))
 
     publish_event(source_id, "source.ready", status="ready", total_chunks=total_chunks)
-    try:
-        local_path = f"/tmp/{source_id}.pdf"
-        if os.path.exists(local_path):
-            os.remove(local_path)
-    except Exception:
-        pass
+    _clean_up_tmp_file(source_id)
     log.info("finalize_source_ingestion.done", source_id=source_id, total_chunks=total_chunks)

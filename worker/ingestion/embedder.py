@@ -49,6 +49,9 @@ class EmbeddingModelProvider:
 
     def _get_sentence_transformer(self) -> Any:
         """Lazily load SentenceTransformer model if available with process-level caching."""
+        if os.getenv("FAST_EMBEDDING_FALLBACK") == "1":
+            return None
+
         if self.model_id in _PROCESS_MODEL_CACHE:
             return _PROCESS_MODEL_CACHE[self.model_id]
 
