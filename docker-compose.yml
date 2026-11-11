@@ -1,1 +1,310 @@
-infra/docker-compose.yml
+# =============================================================================
+# docker-compose.yml — NotebookLM Clone Local Development Stack
+#
+# Services:
+#   db         — ParadeDB PostgreSQL 16 (pgvector 0.8 + pg_search BM25)
+#   redis      — Redis 7 (Celery broker, cache, SSE stream backlog)
+#   minio      — MinIO S3-compatible object storage (raw files, audio, scratch)
+#   api        — FastAPI gateway
+#   worker-io  — Lightweight Celery worker (I/O, parsing, TTS, embedding)
+#   worker-ml  — Heavy Celery worker (PaddleOCR, Whisper) — optional GPU
+#   web        — Next.js 15 frontend
+#   createbuckets — One-shot MinIO bucket initialization
+#
+# Quick start:
+#   docker compose up --build
+#
+# Verify extensions after startup:
+#   docker compose exec db psql -U postgres -d notebooklm -c \
+#     "SELECT extname, extversion FROM pg_extension WHERE extname IN ('vector','pg_search');"
+# =============================================================================
+
+name: notebook-clone
+
+# ── Shared network ────────────────────────────────────────────────────────────
+networks:
+  backend:
+    driver: bridge
+
+# ── Named volumes ─────────────────────────────────────────────────────────────
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+
+services:
+
+  # ── ParadeDB PostgreSQL 16 ──────────────────────────────────────────────────
+  db:
+    image: paradedb/paradedb:latest-pg16
+    container_name: notebook-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secretpassword}
+      POSTGRES_DB: notebooklm
+      # ParadeDB telemetry opt-out
+      PARADEDB_TELEMETRY: "false"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Extension initialization — runs once on first container start
+      - ./infra/docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d notebooklm"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ── Redis 7 ────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: notebook-redis
+    restart: unless-stopped
+    # 24-hour stream event backlog (MAXLEN ~50k events per source)
+    command: >
+      redis-server
+      --save 60 1
+      --loglevel warning
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── MinIO S3-Compatible Object Storage ────────────────────────────────────
+  minio:
+    image: public.ecr.aws/y9w4h2u9/minio:RELEASE.2025-09-07T16-13-09Z
+    container_name: notebook-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # Web Console
+    volumes:
+      - minio_data:/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # ── MinIO bucket initialization (one-shot) ────────────────────────────────
+  createbuckets:
+    image: public.ecr.aws/y9w4h2u9/minio:RELEASE.2025-09-07T16-13-09Z
+    container_name: notebook-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - backend
+    entrypoint: >
+      /bin/sh -c "
+        mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD;
+        mc mb --ignore-existing local/notebook-uploads;
+        mc mb --ignore-existing local/notebook-audio;
+        mc mb --ignore-existing local/notebook-scratch;
+        mc anonymous set none local/notebook-uploads;
+        mc anonymous set none local/notebook-audio;
+        mc anonymous set none local/notebook-scratch;
+        echo 'MinIO buckets initialized successfully.';
+        exit 0;
+      "
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+
+  # ── FastAPI API Gateway ───────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.api
+    image: notebook-clone/api:dev
+    container_name: notebook-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      # Database
+      DATABASE_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:-secretpassword}@db:5432/notebooklm
+      # Redis
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      # MinIO / S3
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_PUBLIC_ENDPOINT_URL: http://localhost:9000
+      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+      S3_BUCKET_UPLOADS: notebook-uploads
+      S3_BUCKET_AUDIO: notebook-audio
+      S3_BUCKET_SCRATCH: notebook-scratch
+      S3_REGION: us-east-1
+      # JWT
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-changeme-in-production-use-256bit-random}
+      JWT_ALGORITHM: HS256
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: 60
+      # LLM
+      LLM_PROVIDER: ${LLM_PROVIDER:-nvidia}
+      LLM_MODEL: ${LLM_MODEL:-nvidia/nemotron-3.5-super-vl-120b-a12b}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-3}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      NVIDIA_BASE_URL: ${NVIDIA_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      NVIDIA_MAX_TOKENS: ${NVIDIA_MAX_TOKENS:-16384}
+      NVIDIA_TEMPERATURE: ${NVIDIA_TEMPERATURE:-1.0}
+      NVIDIA_TOP_P: ${NVIDIA_TOP_P:-0.95}
+      NVIDIA_SEED: ${NVIDIA_SEED:-42}
+      NVIDIA_ENABLE_THINKING: ${NVIDIA_ENABLE_THINKING:-true}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      COHERE_API_KEY: ${COHERE_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
+      # Embeddings
+      EMBEDDING_MODEL_ID: ${EMBEDDING_MODEL_ID:-BAAI/bge-m3}
+      EMBEDDING_DIM: 1024
+      # App
+      APP_ENV: development
+      LOG_LEVEL: INFO
+      CORS_ORIGINS: '["http://localhost:3000"]'
+    ports:
+      - "8000:8000"
+    volumes:
+      # Hot reload in development
+      - ./apps/api:/app:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ── Celery Worker — I/O (CPU) ─────────────────────────────────────────────
+  worker-io:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.worker-io
+    image: notebook-clone/worker-io:dev
+    container_name: notebook-worker-io
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:-secretpassword}@db:5432/notebooklm
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+      S3_BUCKET_UPLOADS: notebook-uploads
+      S3_BUCKET_SCRATCH: notebook-scratch
+      EMBEDDING_MODEL_ID: ${EMBEDDING_MODEL_ID:-BAAI/bge-m3}
+      EMBEDDING_DIM: 1024
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      COHERE_API_KEY: ${COHERE_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-nvidia}
+      APP_ENV: development
+      LOG_LEVEL: INFO
+    command: celery -A worker.celery_app worker --loglevel=info --queues=ingest_io,studio_tts --concurrency=2 --max-tasks-per-child=200
+    volumes:
+      - ./worker:/app/worker:ro
+      - ./apps/api/app/core:/app/app/core:ro
+      - ./apps/api/app/models:/app/app/models:ro
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 6G
+
+  # ── Celery Worker — ML/GPU (heavy) ────────────────────────────────────────
+  # Default is CPU-only. Overlay docker-compose.gpu.yml to select CUDA/Paddle GPU.
+  worker-ml:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.worker-ml.cpu
+    image: notebook-clone/worker-ml:cpu
+    container_name: notebook-worker-ml
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:-secretpassword}@db:5432/notebooklm
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+      S3_BUCKET_UPLOADS: notebook-uploads
+      S3_BUCKET_SCRATCH: notebook-scratch
+      PADDLE_USE_GPU: "0"
+      APP_ENV: development
+      LOG_LEVEL: INFO
+    volumes:
+      - ./worker:/app/worker:ro
+      - ./apps/api/app/core:/app/app/core:ro
+      - ./apps/api/app/models:/app/app/models:ro
+    networks:
+      - backend
+  # ── Next.js 15 Frontend ───────────────────────────────────────────────────
+  web:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.web
+    image: notebook-clone/web:dev
+    container_name: notebook-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      NEXT_PUBLIC_APP_ENV: development
+    ports:
+      - "3000:3000"
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 30s

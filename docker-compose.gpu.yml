@@ -1,5 +1,8 @@
 # Optional NVIDIA GPU configuration.
-# Usage: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build -d
+# Usage: docker compose -f docker-compose.gpu.yml up --build -d
+include:
+  - docker-compose.yml
+
 services:
   worker-ml:
     build:
@@ -16,3 +19,4 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
+

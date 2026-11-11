@@ -11,12 +11,16 @@ from worker.ingestion.chunker import (
 from worker.ingestion.embedder import EmbeddingBatcher, EmbeddingModelProvider
 from worker.ingestion.models import Block, BlockKind
 from worker.ingestion.parsers import (
+    AudioParser,
     BaseParser,
     DocxParser,
     ParserRegistry,
+    PptxParser,
     PyMuPDFParser,
     RawTable,
     TableExtractor,
+    TrafilaturaWebParser,
+    YouTubeTranscriptParser,
     default_registry,
     get_parser_for_filename,
     get_parser_for_mime,
@@ -36,6 +40,10 @@ __all__ = [
     "get_parser_for_mime",
     "PyMuPDFParser",
     "DocxParser",
+    "PptxParser",
+    "TrafilaturaWebParser",
+    "YouTubeTranscriptParser",
+    "AudioParser",
     "TableExtractor",
     "RawTable",
     "StructureAwareChunker",

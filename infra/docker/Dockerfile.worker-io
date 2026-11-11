@@ -34,6 +34,8 @@ RUN pip install --upgrade pip && \
     "python-pptx>=0.6" \
     # Web scraping (Week 3)
     "trafilatura>=1.10" \
+    "youtube-transcript-api>=0.6" \
+    "faster-whisper>=1.0" \
     "httpx>=0.27" \
     # Tokenizer (tiktoken for GPT-4o, fallback token counting)
     "tiktoken>=0.7" \

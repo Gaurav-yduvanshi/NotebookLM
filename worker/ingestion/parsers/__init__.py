@@ -12,9 +12,13 @@ from worker.ingestion.parsers.base import (
     get_parser_for_source_type,
     register_parser,
 )
+from worker.ingestion.parsers.audio import AudioParser
 from worker.ingestion.parsers.docx import DocxParser
 from worker.ingestion.parsers.pdf import PyMuPDFParser
+from worker.ingestion.parsers.pptx import PptxParser
 from worker.ingestion.parsers.tables import RawTable, TableExtractor
+from worker.ingestion.parsers.url import TrafilaturaWebParser
+from worker.ingestion.parsers.youtube import YouTubeTranscriptParser
 
 __all__ = [
     "BaseParser",
@@ -26,6 +30,10 @@ __all__ = [
     "get_parser_for_mime",
     "PyMuPDFParser",
     "DocxParser",
+    "PptxParser",
+    "TrafilaturaWebParser",
+    "YouTubeTranscriptParser",
+    "AudioParser",
     "TableExtractor",
     "RawTable",
 ]

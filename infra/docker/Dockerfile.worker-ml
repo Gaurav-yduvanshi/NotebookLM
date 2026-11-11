@@ -40,6 +40,10 @@ RUN python3.12 -m pip install --upgrade pip && \
     # Dependencies imported while Celery loads the shared ingestion task module
     "pymupdf>=1.24" \
     "pdfplumber>=0.11" \
+    "python-docx>=1.1" \
+    "python-pptx>=0.6" \
+    "trafilatura>=1.10" \
+    "youtube-transcript-api>=0.6" \
     "tiktoken>=0.7" \
     # PaddleOCR — GPU build (falls back to CPU if CUDA unavailable)
     "paddlepaddle-gpu>=2.6; sys_platform=='linux'" \
