@@ -31,6 +31,8 @@ volumes:
   postgres_data:
   redis_data:
   minio_data:
+  hf_cache:
+  paddle_cache:
 
 services:
 
@@ -185,6 +187,7 @@ services:
       # Embeddings
       EMBEDDING_MODEL_ID: ${EMBEDDING_MODEL_ID:-BAAI/bge-m3}
       EMBEDDING_DIM: 1024
+      HF_HOME: /home/appuser/.cache/huggingface
       # App
       APP_ENV: development
       LOG_LEVEL: INFO
@@ -194,6 +197,7 @@ services:
     volumes:
       # Hot reload in development
       - ./apps/api:/app:ro
+      - hf_cache:/home/appuser/.cache/huggingface
     networks:
       - backend
     healthcheck:
@@ -230,10 +234,12 @@ services:
       S3_BUCKET_SCRATCH: notebook-scratch
       EMBEDDING_MODEL_ID: ${EMBEDDING_MODEL_ID:-BAAI/bge-m3}
       EMBEDDING_DIM: 1024
+      HF_HOME: /home/workeruser/.cache/huggingface
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       COHERE_API_KEY: ${COHERE_API_KEY:-}
       NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-nvidia}
+      YOUTUBE_PROXY: ${YOUTUBE_PROXY:-}
       APP_ENV: development
       LOG_LEVEL: INFO
     command: celery -A worker.celery_app worker --loglevel=info --queues=ingest_io,studio_tts --concurrency=2 --max-tasks-per-child=200
@@ -241,6 +247,7 @@ services:
       - ./worker:/app/worker:ro
       - ./apps/api/app/core:/app/app/core:ro
       - ./apps/api/app/models:/app/app/models:ro
+      - hf_cache:/home/workeruser/.cache/huggingface
     networks:
       - backend
     deploy:
@@ -275,6 +282,7 @@ services:
       S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
       S3_BUCKET_UPLOADS: notebook-uploads
       S3_BUCKET_SCRATCH: notebook-scratch
+      HF_HOME: /home/workeruser/.cache/huggingface
       PADDLE_USE_GPU: "0"
       APP_ENV: development
       LOG_LEVEL: INFO
@@ -282,6 +290,8 @@ services:
       - ./worker:/app/worker:ro
       - ./apps/api/app/core:/app/app/core:ro
       - ./apps/api/app/models:/app/app/models:ro
+      - hf_cache:/home/workeruser/.cache/huggingface
+      - paddle_cache:/home/workeruser/.paddleocr
     networks:
       - backend
   # ── Next.js 15 Frontend ───────────────────────────────────────────────────

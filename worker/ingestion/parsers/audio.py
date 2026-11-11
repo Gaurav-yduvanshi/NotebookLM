@@ -37,6 +37,25 @@ except ImportError:
     WhisperModel = None  # type: ignore[assignment]
     FASTER_WHISPER_AVAILABLE = False
 
+# Compatibility fix for faster-whisper with PyAV >= 18:
+# PyAV 18+ removed `metadata_errors` from `av.open()`, which faster-whisper 1.2.1 still passes.
+try:
+    import av
+    _orig_av_open = av.open
+
+    def _compat_av_open(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return _orig_av_open(*args, **kwargs)
+        except TypeError as err:
+            if "metadata_errors" in str(err) and "metadata_errors" in kwargs:
+                kwargs.pop("metadata_errors", None)
+                return _orig_av_open(*args, **kwargs)
+            raise
+
+    av.open = _compat_av_open  # type: ignore[assignment]
+except Exception:
+    pass
+
 from worker.ingestion.models import Block
 from worker.ingestion.parsers.base import BaseParser, register_parser
 

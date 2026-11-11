@@ -21,7 +21,7 @@ interface UploadModalProps {
   onUploadSuccess: () => void;
 }
 
-type TabType = "file" | "url" | "text";
+type TabType = "file" | "audio" | "url" | "text";
 
 export function UploadModal({
   isOpen,
@@ -44,6 +44,7 @@ export function UploadModal({
   const [textContent, setTextContent] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
 
@@ -261,7 +262,19 @@ export function UploadModal({
             }`}
           >
             <UploadCloud className="w-3.5 h-3.5" />
-            <span>Upload File</span>
+            <span>Documents</span>
+          </button>
+          <button
+            onClick={() => setActiveTab("audio")}
+            disabled={uploading}
+            className={`pb-2.5 border-b-2 flex items-center space-x-2 transition-colors ${
+              activeTab === "audio"
+                ? "border-purple-500 text-purple-400"
+                : "border-transparent text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <FileAudio className="w-3.5 h-3.5" />
+            <span>Audio (.mp3, .wav)</span>
           </button>
           <button
             onClick={() => setActiveTab("url")}
@@ -367,13 +380,60 @@ export function UploadModal({
                 <span className="text-slate-600">&bull;</span>
                 <span className="flex items-center space-x-1">
                   <FileAudio className="w-3 h-3 text-purple-400" />
-                  <span>Audio</span>
+                  <span>Audio (.mp3, .wav)</span>
                 </span>
                 <span className="text-slate-600">&bull;</span>
                 <span className="flex items-center space-x-1">
                   <Globe className="w-3 h-3 text-emerald-400" />
                   <span>Web & Media</span>
                 </span>
+              </div>
+            </div>
+          ) : activeTab === "audio" ? (
+            /* ── Dedicated Audio Upload Dropzone ── */
+            <div>
+              <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                onClick={() => audioInputRef.current?.click()}
+                className={`border border-dashed rounded-xl p-8 flex flex-col items-center justify-center cursor-pointer transition-all ${
+                  isDragging
+                    ? "border-purple-500 bg-purple-500/10"
+                    : "border-purple-500/30 hover:border-purple-500/60 bg-purple-500/[0.02] hover:bg-purple-500/[0.05]"
+                }`}
+              >
+                <input
+                  type="file"
+                  ref={audioInputRef}
+                  onChange={handleFileSelect}
+                  className="hidden"
+                  accept=".mp3,.wav,.m4a,.ogg,.flac,.aac,audio/*"
+                />
+
+                <div className="h-12 w-12 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400 mb-3 shadow-sm">
+                  <FileAudio className="w-6 h-6" />
+                </div>
+
+                <p className="text-xs font-semibold text-slate-100 text-center">
+                  Drag and drop audio file here, or{" "}
+                  <span className="text-purple-400 hover:underline">
+                    browse
+                  </span>
+                </p>
+
+                <p className="text-[11px] text-slate-400 mt-1 text-center">
+                  Supports MP3, WAV, M4A, AAC, FLAC, OGG (Max 200 MB)
+                </p>
+              </div>
+
+              {/* Speech-to-text info badge */}
+              <div className="mt-4 p-3 bg-purple-500/10 border border-purple-500/20 rounded-lg flex items-start space-x-2.5 text-xs text-purple-200">
+                <FileAudio className="w-4 h-4 text-purple-400 flex-shrink-0 mt-0.5" />
+                <div className="text-[11px] leading-relaxed">
+                  <span className="font-semibold text-purple-300">Local Speech-to-Text: </span>
+                  Transcribed directly with <code className="bg-black/30 px-1 py-0.5 rounded text-purple-300">faster-whisper</code> (GPU/CPU). No external YouTube IP rate limits. Citations link to exact second-level timestamps.
+                </div>
               </div>
             </div>
           ) : activeTab === "url" ? (

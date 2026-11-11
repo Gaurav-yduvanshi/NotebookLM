@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { Source } from "../../lib/types";
 import { api } from "../../lib/api";
-import { Loader2, AlertCircle, FileText, ExternalLink } from "lucide-react";
+import { Loader2, AlertCircle, FileText, ExternalLink, FileAudio, Volume2 } from "lucide-react";
 import type { BoundingBoxHighlight } from "./PdfCanvas";
 
 // Dynamically import PdfCanvas with SSR disabled to prevent server-side canvas/window errors
@@ -40,7 +40,7 @@ export function DocumentViewer({
     let isCancelled = false;
 
     async function fetchViewUrl() {
-      if (!source || source.type !== "pdf") {
+      if (!source || (source.type !== "pdf" && source.type !== "audio")) {
         setViewUrl(null);
         setError(null);
         return;
@@ -125,6 +125,53 @@ export function DocumentViewer({
               highlights={highlights}
               initialPage={initialPage}
             />
+          )
+        ) : source.type === "audio" ? (
+          loadingUrl ? (
+            <div className="h-full flex flex-col items-center justify-center space-y-2 text-slate-400">
+              <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
+              <span className="text-xs">Preparing audio stream...</span>
+            </div>
+          ) : error ? (
+            <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
+              <AlertCircle className="w-8 h-8 text-rose-400 mb-2 opacity-80" />
+              <p className="text-xs font-semibold text-rose-300">Unable to load audio</p>
+              <p className="text-[11px] text-slate-500 mt-1">{error}</p>
+            </div>
+          ) : (
+            <div className="h-full flex flex-col justify-center items-center p-6 max-w-md mx-auto text-center space-y-6">
+              <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-purple-500/20 to-indigo-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400 shadow-xl shadow-purple-500/5">
+                <FileAudio className="w-10 h-10" />
+              </div>
+
+              <div>
+                <h3 className="text-sm font-semibold text-slate-100 truncate max-w-xs">{source.title}</h3>
+                <p className="text-[11px] text-slate-400 mt-1 flex items-center justify-center space-x-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  <span>Transcribed with faster-whisper</span>
+                </p>
+              </div>
+
+              {viewUrl && (
+                <div className="w-full bg-black/40 border border-white/[0.1] rounded-xl p-3 shadow-lg">
+                  <audio
+                    controls
+                    src={viewUrl}
+                    className="w-full h-10 rounded focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="p-3 bg-purple-500/5 border border-purple-500/15 rounded-xl text-left w-full space-y-1">
+                <div className="flex items-center space-x-1.5 text-xs font-medium text-purple-300">
+                  <Volume2 className="w-3.5 h-3.5 text-purple-400" />
+                  <span>Interactive Audio Grounding</span>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  When asking questions in Chat, generated responses include second-level citations like <code className="bg-black/30 px-1 py-0.5 rounded text-purple-300">[01:42]</code> that link to exact timestamps in this recording.
+                </p>
+              </div>
+            </div>
           )
         ) : (
           /* Fallback non-PDF card (Week 3 multi-format viewer) */

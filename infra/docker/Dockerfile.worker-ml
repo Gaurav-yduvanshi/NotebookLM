@@ -27,8 +27,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ln -sf /usr/bin/python3.12 /usr/bin/python \
     && rm -rf /var/lib/apt/lists/*
 
-RUN python3.12 -m pip install --upgrade pip && \
-    python3.12 -m pip wheel --no-cache-dir --wheel-dir /wheels \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3.12 -m pip install --upgrade pip && \
+    python3.12 -m pip wheel --wheel-dir /wheels \
     # Celery + Redis broker
     "celery[redis]>=5.4" \
     "redis>=5.0" \
@@ -53,6 +54,7 @@ RUN python3.12 -m pip install --upgrade pip && \
     "Pillow>=10.0" \
     # faster-whisper for audio transcription (CTranslate2 engine)
     "faster-whisper>=1.0" \
+    "av<18" \
     # S3
     "boto3>=1.34" \
     "structlog>=24.1" \
@@ -83,13 +85,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /wheels /wheels
-RUN python3.12 -m pip install --no-cache-dir --no-index --find-links=/wheels /wheels/*.whl && \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3.12 -m pip install --no-index --find-links=/wheels /wheels/*.whl && \
     rm -rf /wheels
 
 WORKDIR /app
 
 # Non-root user
-RUN useradd -m -u 1001 workeruser
+RUN useradd -m -u 1001 workeruser && \
+    mkdir -p /home/workeruser/.cache/huggingface /home/workeruser/.paddleocr && \
+    chown -R workeruser:workeruser /home/workeruser
 COPY worker/ ./worker/
 COPY apps/api/app/core/ ./app/core/
 COPY apps/api/app/models/ ./app/models/

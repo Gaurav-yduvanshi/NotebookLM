@@ -14,9 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY apps/api/pyproject.toml apps/api/pyproject.toml
-RUN pip install --upgrade pip && \
-    pip install --no-cache-dir "build" "hatchling" && \
-    pip wheel --no-cache-dir --wheel-dir /wheels \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --upgrade pip && \
+    pip install "build" "hatchling" && \
+    pip wheel --wheel-dir /wheels \
     "fastapi[standard]>=0.115" \
     "uvicorn[standard]>=0.30" \
     "sqlalchemy[asyncio]>=2.0" \
@@ -48,11 +49,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /wheels /wheels
-RUN pip install --no-cache-dir --no-index --find-links=/wheels /wheels/*.whl && \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --no-index --find-links=/wheels /wheels/*.whl && \
     rm -rf /wheels
 
 # Non-root user for security
-RUN useradd -m -u 1001 appuser
+RUN useradd -m -u 1001 appuser && \
+    mkdir -p /home/appuser/.cache/huggingface && \
+    chown -R appuser:appuser /home/appuser
 COPY apps/api/ ./
 RUN chown -R appuser:appuser /app
 USER appuser

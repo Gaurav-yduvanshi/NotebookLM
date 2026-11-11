@@ -16,8 +16,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libmagic1 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --upgrade pip && \
-    pip wheel --no-cache-dir --wheel-dir /wheels \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --upgrade pip && \
+    pip wheel --default-timeout=1000 --retries 10 \
+    --extra-index-url https://download.pytorch.org/whl/cpu \
+    --wheel-dir /wheels \
+    "torch" \
     # Celery task queue + Redis broker/backend
     "celery[redis]>=5.4" \
     "redis>=5.0" \
@@ -36,6 +40,7 @@ RUN pip install --upgrade pip && \
     "trafilatura>=1.10" \
     "youtube-transcript-api>=0.6" \
     "faster-whisper>=1.0" \
+    "av<18" \
     "httpx>=0.27" \
     # Tokenizer (tiktoken for GPT-4o, fallback token counting)
     "tiktoken>=0.7" \
@@ -63,11 +68,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /wheels /wheels
-RUN pip install --no-cache-dir --no-index --find-links=/wheels /wheels/*.whl && \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --no-index --find-links=/wheels /wheels/*.whl && \
     rm -rf /wheels
 
 # Non-root user
-RUN useradd -m -u 1001 workeruser
+RUN useradd -m -u 1001 workeruser && \
+    mkdir -p /home/workeruser/.cache/huggingface && \
+    chown -R workeruser:workeruser /home/workeruser
 COPY worker/ ./worker/
 COPY apps/api/app/core/ ./app/core/
 COPY apps/api/app/models/ ./app/models/
