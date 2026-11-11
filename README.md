@@ -187,11 +187,29 @@ cd notebook-clone
 cp .env.example .env
 ```
 
-### 3. Launch Infrastructure Services
+### 3. Launch Services (Single Command for CPU or GPU)
+
+All commands are run from the project root directory (`notebook-clone/`).
+
+#### Option A: Run on CPU (Default)
+Builds and starts the stack using the lightweight CPU-based ML worker:
 ```bash
-cd infra
 docker compose up --build -d
+# Or: make up-cpu
 ```
+
+#### Option B: Run on NVIDIA GPU
+Starts the stack with NVIDIA CUDA acceleration enabled for `worker-ml` (PaddleOCR, faster-whisper):
+```bash
+docker compose -f docker-compose.gpu.yml up --build -d
+# Or: make up-gpu
+```
+
+> **Note:** Both commands use the exact same service names and volumes. To stop the stack, simply run:
+> ```bash
+> docker compose down
+> # Or: make down
+> ```
 
 Verify ParadeDB extensions and health:
 ```bash

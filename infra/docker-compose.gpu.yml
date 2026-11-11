@@ -1,0 +1,5 @@
+name: notebook-clone
+
+include:
+  - path: ../docker-compose.gpu.yml
+    project_directory: ..
