@@ -176,7 +176,7 @@ async def confirm_source_upload(
         current_meta = dict(source.meta or {})
         current_meta["url"] = url
         source.meta = current_meta
-        if "youtube.com" in url or "youtu.be" in url:
+        if "youtube.com" in url or "youtu.be" in url or "youtube-nocookie.com" in url:
             source.type = "youtube"
         else:
             source.type = "url"

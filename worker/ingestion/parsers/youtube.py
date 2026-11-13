@@ -18,6 +18,7 @@ Features:
 from __future__ import annotations
 
 import io
+import os
 import re
 from typing import Any, Sequence
 from urllib.parse import parse_qs, urlparse
@@ -25,7 +26,9 @@ from urllib.parse import parse_qs, urlparse
 try:
     import youtube_transcript_api
     from youtube_transcript_api import (
+        IpBlocked,
         NoTranscriptFound,
+        RequestBlocked,
         TranscriptsDisabled,
         VideoUnavailable,
         YouTubeTranscriptApi,
@@ -34,7 +37,9 @@ try:
 except ImportError:
     youtube_transcript_api = None  # type: ignore[assignment]
     YouTubeTranscriptApi = None  # type: ignore[assignment]
+    IpBlocked = Exception  # type: ignore[assignment, misc]
     NoTranscriptFound = Exception  # type: ignore[assignment, misc]
+    RequestBlocked = Exception  # type: ignore[assignment, misc]
     TranscriptsDisabled = Exception  # type: ignore[assignment, misc]
     VideoUnavailable = Exception  # type: ignore[assignment, misc]
     YOUTUBE_API_AVAILABLE = False
@@ -199,7 +204,23 @@ class YouTubeTranscriptParser(BaseParser):
         Fetch transcript snippets using YouTubeTranscriptApi.
         Supports both modern (v1.0+) and legacy interfaces, with robust fallback.
         """
-        api_obj = YouTubeTranscriptApi() if callable(YouTubeTranscriptApi) else None
+        proxy_url = os.getenv("YOUTUBE_PROXY") or os.getenv("HTTPS_PROXY") or os.getenv("HTTP_PROXY")
+        proxy_config = None
+        if proxy_url:
+            try:
+                from youtube_transcript_api.proxies import GenericProxyConfig
+                proxy_config = GenericProxyConfig(http_url=proxy_url, https_url=proxy_url)
+                log.info("youtube_proxy_configured", proxy=proxy_url)
+            except Exception as pe:
+                log.warning("youtube_proxy_config_failed", error=str(pe))
+
+        api_obj = (
+            YouTubeTranscriptApi(proxy_config=proxy_config)
+            if callable(YouTubeTranscriptApi)
+            else None
+        )
+
+        ip_blocked_exc: Exception | None = None
 
         # 1. Try modern instance .fetch() or legacy class .get_transcript()
         try:
@@ -213,6 +234,9 @@ class YouTubeTranscriptParser(BaseParser):
                 ]
             elif hasattr(YouTubeTranscriptApi, "get_transcript"):
                 return YouTubeTranscriptApi.get_transcript(video_id, languages=list(languages))
+        except (IpBlocked, RequestBlocked) as exc:
+            log.warning("direct_transcript_fetch_ip_blocked", video_id=video_id, error=str(exc))
+            ip_blocked_exc = exc
         except (NoTranscriptFound, TranscriptsDisabled, VideoUnavailable) as exc:
             log.info("direct_transcript_fetch_miss", video_id=video_id, error=str(exc))
         except Exception as exc:
@@ -257,8 +281,18 @@ class YouTubeTranscriptParser(BaseParser):
                         {"text": s.text, "start": s.start, "duration": s.duration}
                         for s in fetched
                     ]
+        except (IpBlocked, RequestBlocked) as exc:
+            log.warning("list_transcripts_ip_blocked", video_id=video_id, error=str(exc))
+            ip_blocked_exc = exc
         except Exception as exc:
             log.warning("list_transcripts_failed", video_id=video_id, error=str(exc))
+
+        if ip_blocked_exc is not None:
+            raise RuntimeError(
+                f"YouTube is blocking requests from this IP (datacenter/rate-limit detection). "
+                f"To ingest this video, set YOUTUBE_PROXY in your .env, or upload the audio directly "
+                f"(.mp3/.wav/.m4a) to transcribe with local faster-whisper."
+            ) from ip_blocked_exc
 
         raise RuntimeError(f"Could not retrieve any transcript for YouTube video {video_id}")
 

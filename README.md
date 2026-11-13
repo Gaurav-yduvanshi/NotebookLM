@@ -192,20 +192,25 @@ cp .env.example .env
 All commands are run from the project root directory (`notebook-clone/`).
 
 #### Option A: Run on CPU (Default)
-Builds and starts the stack using the lightweight CPU-based ML worker:
+Starts the stack using the lightweight CPU-based ML worker:
 ```bash
-docker compose up --build -d
+docker compose up -d
 # Or: make up-cpu
 ```
 
 #### Option B: Run on NVIDIA GPU
 Starts the stack with NVIDIA CUDA acceleration enabled for `worker-ml` (PaddleOCR, faster-whisper):
 ```bash
-docker compose -f docker-compose.gpu.yml up --build -d
+docker compose -f docker-compose.gpu.yml up -d
 # Or: make up-gpu
 ```
 
-> **Note:** Both commands use the exact same service names and volumes. To stop the stack, simply run:
+> **Note:**
+> - Initial container startup will automatically build missing images.
+> - To rebuild images after changing dependencies, run `make build` or `make build-gpu`.
+> - Source code directories (`worker/`, `apps/api/`) are volume-mounted with hot-reload, so code changes take effect immediately without rebuilding.
+> - Downloaded model weights (SentenceTransformers, faster-whisper, PaddleOCR) are automatically cached in persistent Docker volumes (`hf_cache`, `paddle_cache`).
+> - Both commands use the exact same service names and volumes. To stop the stack, simply run:
 > ```bash
 > docker compose down
 > # Or: make down
