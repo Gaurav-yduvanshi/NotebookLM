@@ -155,3 +155,20 @@ def test_audio_parser_local_failure_without_cloud_key_raises() -> None:
 
         with pytest.raises(RuntimeError, match="Local audio transcription failed"):
             parser.parse(b"dummy-bytes")
+
+
+def test_audio_parser_av_open_metadata_errors_compat() -> None:
+    """Verify _ensure_av_open_compat strips unsupported metadata_errors kwarg on PyAV >= 18."""
+    import types
+    from worker.ingestion.parsers.audio import _ensure_av_open_compat
+
+    def fake_av18_open(path, mode="r", **kwargs):
+        if "metadata_errors" in kwargs:
+            raise TypeError("open() got an unexpected keyword argument 'metadata_errors'")
+        return ("opened", path, mode, kwargs)
+
+    fake_av = types.SimpleNamespace(open=fake_av18_open)
+    with patch.dict("sys.modules", {"av": fake_av}):
+        _ensure_av_open_compat()
+        result = fake_av.open("test.mp3", mode="r", metadata_errors="ignore")
+        assert result == ("opened", "test.mp3", "r", {})

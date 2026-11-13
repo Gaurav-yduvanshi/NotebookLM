@@ -19,6 +19,7 @@ Features:
 from __future__ import annotations
 
 import io
+import mimetypes
 import os
 import re
 import tempfile
@@ -37,24 +38,36 @@ except ImportError:
     WhisperModel = None  # type: ignore[assignment]
     FASTER_WHISPER_AVAILABLE = False
 
-# Compatibility fix for faster-whisper with PyAV >= 18:
-# PyAV 18+ removed `metadata_errors` from `av.open()`, which faster-whisper 1.2.1 still passes.
-try:
-    import av
-    _orig_av_open = av.open
 
-    def _compat_av_open(*args: Any, **kwargs: Any) -> Any:
-        try:
-            return _orig_av_open(*args, **kwargs)
-        except TypeError as err:
-            if "metadata_errors" in str(err) and "metadata_errors" in kwargs:
-                kwargs.pop("metadata_errors", None)
+def _ensure_av_open_compat() -> None:
+    """
+    Compatibility fix for faster-whisper with PyAV >= 18:
+    PyAV 18+ removed `metadata_errors` from `av.open()`, which faster-whisper 1.2.1 still passes.
+    """
+    try:
+        import av
+
+        if getattr(av.open, "_is_compat_av_open", False):
+            return
+
+        _orig_av_open = av.open
+
+        def _compat_av_open(*args: Any, **kwargs: Any) -> Any:
+            try:
                 return _orig_av_open(*args, **kwargs)
-            raise
+            except TypeError as err:
+                if "metadata_errors" in str(err) and "metadata_errors" in kwargs:
+                    kwargs.pop("metadata_errors", None)
+                    return _orig_av_open(*args, **kwargs)
+                raise
 
-    av.open = _compat_av_open  # type: ignore[assignment]
-except Exception:
-    pass
+        _compat_av_open._is_compat_av_open = True  # type: ignore[attr-defined]
+        av.open = _compat_av_open  # type: ignore[assignment]
+    except Exception:
+        pass
+
+
+_ensure_av_open_compat()
 
 from worker.ingestion.models import Block
 from worker.ingestion.parsers.base import BaseParser, register_parser
@@ -266,6 +279,7 @@ class AudioParser(BaseParser):
         beam_size: int = 5,
     ) -> list[dict[str, Any]]:
         """Run speech recognition locally using faster-whisper."""
+        _ensure_av_open_compat()
         model = get_cached_whisper_model(
             model_size=self.model_size,
             device=self.device,
@@ -322,8 +336,9 @@ class AudioParser(BaseParser):
         with open(audio_path, "rb") as f:
             file_bytes = f.read()
 
+        mime_type = mimetypes.guess_type(filename)[0] or "audio/mpeg"
         files = {
-            "file": (filename, file_bytes, "audio/mpeg"),
+            "file": (filename, file_bytes, mime_type),
         }
         headers = {
             "Authorization": f"Bearer {api_key}",

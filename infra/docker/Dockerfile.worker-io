@@ -72,6 +72,10 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --no-index --find-links=/wheels /wheels/*.whl && \
     rm -rf /wheels
 
+# gosu for lightweight privilege drop in entrypoint
+RUN apt-get update && apt-get install -y --no-install-recommends gosu \
+    && rm -rf /var/lib/apt/lists/*
+
 # Non-root user
 RUN useradd -m -u 1001 workeruser && \
     mkdir -p /home/workeruser/.cache/huggingface && \
@@ -80,8 +84,11 @@ COPY worker/ ./worker/
 COPY apps/api/app/core/ ./app/core/
 COPY apps/api/app/models/ ./app/models/
 COPY apps/api/app/db/ ./app/db/
-RUN chown -R workeruser:workeruser /app
-USER workeruser
+COPY infra/docker/worker-entrypoint.sh /usr/local/bin/worker-entrypoint.sh
+RUN chmod +x /usr/local/bin/worker-entrypoint.sh && \
+    chown -R workeruser:workeruser /app
+
+ENTRYPOINT ["worker-entrypoint.sh"]
 
 HEALTHCHECK --interval=60s --timeout=15s --start-period=30s --retries=3 \
     CMD celery -A worker.celery_app inspect ping -d "celery@$HOSTNAME" || exit 1
