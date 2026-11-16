@@ -324,6 +324,29 @@ def test_chunk_and_dispatch_embeddings_coordinator() -> None:
         mock_chord_inst.apply_async.assert_called_once()
 
 
+def test_empty_document_finalizes_with_no_batch_counts() -> None:
+    source_id = str(uuid.uuid4())
+    mock_source = MagicMock()
+    mock_source.id = uuid.UUID(source_id)
+    mock_source.notebook_id = uuid.uuid4()
+    mock_source.title = "Empty document"
+    mock_redis = MagicMock()
+    mock_redis.get.return_value = "[]"
+
+    def fake_run_async(coro):
+        coro.close()
+        return mock_source
+
+    with patch("worker.tasks.ingestion_tasks.run_async", side_effect=fake_run_async), \
+         patch("worker.tasks.ingestion_tasks.get_redis_client", return_value=mock_redis), \
+         patch(
+             "worker.tasks.ingestion_tasks.finalize_source_ingestion.apply_async"
+         ) as finalize:
+        chunk_and_dispatch_embeddings([f"scratch:{source_id}:batch:0"], source_id)
+
+    finalize.assert_called_once_with(args=([], source_id))
+
+
 def test_embed_and_index_batch_execution() -> None:
     """embed_and_index_batch embeds child batch and updates progress units."""
     mock_source = MagicMock()

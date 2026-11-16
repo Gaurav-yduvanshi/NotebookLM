@@ -629,7 +629,7 @@ def chunk_and_dispatch_embeddings(scratch_keys: list[str], source_id: str) -> No
 
     if not child_batches:
         # No children (e.g. empty document) — finalize immediately
-        finalize_source_ingestion.apply_async(args=([[]], source_id))
+        finalize_source_ingestion.apply_async(args=([], source_id))
         return
 
     # Dispatch Stage 2 Chord
