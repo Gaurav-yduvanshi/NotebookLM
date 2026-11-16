@@ -360,6 +360,10 @@ class LLMGateway:
             for message in messages
         )
 
+    def count_prompt_tokens(self, messages: list[dict[str, Any]]) -> int:
+        """Estimate prompt tokens with the same tokenizer used for usage accounting."""
+        return self._count_messages(messages)
+
     def _count_content(self, content: Any) -> int:
         if isinstance(content, str):
             return self._count_text(content)

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -26,9 +25,14 @@ from app.core.config import Settings
 from app.llm.gateway import LLMGateway
 from app.main import app
 from app.models.orm import ParentChunk, Source
-from app.rag.parent_context import ParentContext, PreloadedContext
-from app.rag.reranker import GROUNDED_REFUSAL_MESSAGE, CrossEncoderReranker, RerankResult, RerankedChunk
-from app.rag.retrieval import HybridRetriever, RetrievedChunk
+from app.rag.embeddings import QueryEmbeddingProvider
+from app.rag.reranker import (
+    GROUNDED_REFUSAL_MESSAGE,
+    CrossEncoderReranker,
+    RerankedChunk,
+    RerankResult,
+)
+from app.rag.retrieval import HybridRetriever, RetrievalDiagnostics, RetrievedChunk
 from app.routers.chat import get_chat_service
 from app.services.chat_service import ChatService
 
@@ -55,12 +59,35 @@ class _MockRetriever(HybridRetriever):
 
     def __init__(self, chunks: list[RetrievedChunk] | None = None) -> None:
         self.chunks = chunks or []
+        self.last_search_kwargs: dict[str, Any] = {}
 
     async def search(self, *args: Any, **kwargs: Any) -> list[RetrievedChunk]:
         source_ids = kwargs.get("source_ids")
         if source_ids == []:
             return []
         return self.chunks
+
+    async def search_with_diagnostics(
+        self,
+        *args: Any,
+        **kwargs: Any,
+    ) -> tuple[list[RetrievedChunk], RetrievalDiagnostics]:
+        self.last_search_kwargs = kwargs
+        chunks = await self.search(*args, **kwargs)
+        return chunks, RetrievalDiagnostics(
+            vector_results=len(chunks),
+            bm25_results=len(chunks),
+            merged_results=len(chunks) * 2,
+            unique_chunks=len(chunks),
+        )
+
+    async def search_representative_with_diagnostics(
+        self,
+        *args: Any,
+        **kwargs: Any,
+    ) -> tuple[list[RetrievedChunk], RetrievalDiagnostics]:
+        chunks = await self.search(*args, **kwargs)
+        return chunks, RetrievalDiagnostics(0, 0, len(chunks), len(chunks))
 
 
 class _MockReranker(CrossEncoderReranker):
@@ -69,17 +96,35 @@ class _MockReranker(CrossEncoderReranker):
     def __init__(self, score: float = 0.85) -> None:
         self.score = score
 
-    async def rerank(self, query: str, candidates: list[RetrievedChunk], **kwargs: Any) -> RerankResult:
+    async def rerank(
+        self,
+        query: str,
+        candidates: list[RetrievedChunk],
+        **kwargs: Any,
+    ) -> RerankResult:
         if not candidates or self.score < 0.25:
-            return RerankResult(chunks=[], refusal_triggered=True, refusal_message=GROUNDED_REFUSAL_MESSAGE)
+            return RerankResult(
+                chunks=[],
+                refusal_triggered=True,
+                refusal_message=GROUNDED_REFUSAL_MESSAGE,
+                top_score=self.score,
+            )
         reranked = [
             RerankedChunk(chunk=c, rerank_score=self.score, rerank_rank=i)
             for i, c in enumerate(candidates)
         ]
-        return RerankResult(chunks=reranked, refusal_triggered=False)
+        return RerankResult(
+            chunks=reranked,
+            refusal_triggered=False,
+            top_score=self.score,
+        )
 
 
-def _make_sample_chunk(notebook_id: uuid.UUID, source_id: uuid.UUID, parent_id: uuid.UUID | None = None) -> RetrievedChunk:
+def _make_sample_chunk(
+    notebook_id: uuid.UUID,
+    source_id: uuid.UUID,
+    parent_id: uuid.UUID | None = None,
+) -> RetrievedChunk:
     return RetrievedChunk(
         id=uuid.uuid4(),
         parent_id=parent_id or uuid.uuid4(),
@@ -157,10 +202,17 @@ async def test_chat_stream_start_preallocated_id_and_token_streaming(
     )
 
     sample_chunk = _make_sample_chunk(uuid.UUID(nb_id), source.id, parent_id=parent.id)
+    retriever = _MockRetriever([sample_chunk])
+
+    class _UnavailableEmbeddingProvider(QueryEmbeddingProvider):
+        def get_query_embedding_optional(self, query: str) -> list[float] | None:
+            return None
+
     mock_service = ChatService(
         llm_gateway=gateway,
-        retriever=_MockRetriever([sample_chunk]),
+        retriever=retriever,
         reranker=_MockReranker(score=0.9),
+        embedding_provider=_UnavailableEmbeddingProvider(model_id="BAAI/bge-m3"),
     )
 
     app.dependency_overrides[get_chat_service] = lambda: mock_service
@@ -196,6 +248,7 @@ async def test_chat_stream_start_preallocated_id_and_token_streaming(
         assert data_done["usage"]["prompt_tokens"] == 120
         assert data_done["usage"]["completion_tokens"] == 8
         assert "latency_ms" in data_done["usage"]
+        assert retriever.last_search_kwargs["query_embedding"] is None
 
         # 3. Verify messages persisted in DB via GET /notebooks/{id}/messages
         hist_res = await client.get(

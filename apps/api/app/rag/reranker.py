@@ -1,28 +1,38 @@
-"""Cross-encoder reranking and calibrated grounded refusal for retrieved candidates.
+"""Cross-encoder reranking and lexical fallback for retrieved candidates.
 
 Reranks fused hybrid candidates using cross-encoder scoring (supporting
-BAAI/bge-reranker-v2-m3, Cohere Rerank, and fast heuristic fallback). Short-circuits
-with a grounded refusal if the top candidate score falls below the 0.25 calibrated
-confidence threshold.
+BAAI/bge-reranker-v2-m3, Cohere Rerank, and a transparent lexical fallback.
+Evidence sufficiency is evaluated separately so backend scores are not conflated.
 """
 from __future__ import annotations
 
-import logging
 import math
+import os
 import re
+import threading
 from dataclasses import dataclass
 from typing import Any, Protocol
+
+import structlog
 
 from app.core.config import settings
 from app.rag.retrieval import RetrievedChunk
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 GROUNDED_REFUSAL_MESSAGE = (
     "The provided sources do not contain sufficient evidence to answer this question."
 )
 DEFAULT_REFUSAL_THRESHOLD = 0.25
 DEFAULT_TOP_K = 8
+_LOCAL_MODEL_CACHE: dict[tuple[str, str, str, bool, int], Any | None] = {}
+_MODEL_LOAD_LOCK = threading.Lock()
+_MODEL_INFERENCE_LOCK = threading.Lock()
+_HEURISTIC_STOP_WORDS = {
+    "a", "about", "an", "and", "are", "as", "at", "be", "by", "can", "does", "explain",
+    "for", "from", "how", "in", "is", "it", "me", "of", "on", "or", "that", "the", "this",
+    "to", "what", "which", "who", "why", "with", "you",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,12 +46,14 @@ class RerankedChunk:
 
 @dataclass(frozen=True, slots=True)
 class RerankResult:
-    """Outcome of cross-encoder reranking including refusal short-circuit status."""
+    """Ranked candidates and backend metadata for separate evidence evaluation."""
 
     chunks: list[RerankedChunk]
     refusal_triggered: bool
     refusal_message: str | None = None
     top_score: float | None = None
+    reranker_type: str = "cross_encoder"
+    min_score: float = DEFAULT_REFUSAL_THRESHOLD
 
 
 def _sigmoid(x: float) -> float:
@@ -62,10 +74,12 @@ class RerankBackend(Protocol):
 
 
 class HeuristicRerankBackend:
-    """Lexical token-overlap scoring used for test environments or lightweight fallback."""
+    """Lexical score used only as a transparent reranking fallback."""
+
+    backend_name = "heuristic"
 
     async def score_pairs(self, query: str, texts: list[str]) -> list[float]:
-        query_tokens = set(re.findall(r"\w+", query.lower()))
+        query_tokens = set(re.findall(r"\w+", query.lower())) - _HEURISTIC_STOP_WORDS
         if not query_tokens:
             return [0.0] * len(texts)
 
@@ -87,6 +101,8 @@ class HeuristicRerankBackend:
 
 class CohereRerankBackend:
     """Reranking backend using Cohere's /v2/rerank API."""
+
+    backend_name = "cohere"
 
     def __init__(self, api_key: str, model: str = "rerank-v3.5") -> None:
         self.api_key = api_key
@@ -126,23 +142,103 @@ class CohereRerankBackend:
 class LocalCrossEncoderBackend:
     """Local transformer cross-encoder backend (e.g. BAAI/bge-reranker-v2-m3)."""
 
-    def __init__(self, model_name: str = "BAAI/bge-reranker-v2-m3") -> None:
-        self.model_name = model_name
-        self._model: Any = None
+    backend_name = "cross_encoder"
+
+    def __init__(
+        self,
+        model_name: str | None = None,
+        *,
+        device: str | None = None,
+        batch_size: int | None = None,
+        max_length: int | None = None,
+        local_files_only: bool | None = None,
+    ) -> None:
+        self.model_name = model_name or settings.RERANKER_MODEL_ID
+        self.device = device or settings.RERANKER_DEVICE
+        self.batch_size = batch_size or settings.RERANKER_BATCH_SIZE
+        self.max_length = max_length or settings.RERANKER_MAX_LENGTH
+        self.local_files_only = (
+            settings.RERANKER_LOCAL_FILES_ONLY
+            if local_files_only is None
+            else local_files_only
+        )
+        self._model_key = (
+            self.model_name,
+            self.device,
+            os.getenv("HF_HOME") or os.getenv("SENTENCE_TRANSFORMERS_HOME") or "",
+            self.local_files_only,
+            self.max_length,
+        )
+        self._using_fallback = False
 
     def _get_model(self) -> Any:
-        if self._model is None:
-            try:
-                from sentence_transformers import CrossEncoder
+        model = _LOCAL_MODEL_CACHE.get(self._model_key)
+        if self._model_key not in _LOCAL_MODEL_CACHE:
+            with _MODEL_LOAD_LOCK:
+                model = _LOCAL_MODEL_CACHE.get(self._model_key)
+                if self._model_key not in _LOCAL_MODEL_CACHE:
+                    model = self._load_model()
+                    _LOCAL_MODEL_CACHE[self._model_key] = model
+        self._using_fallback = model is None
+        return model
 
-                self._model = CrossEncoder(self.model_name)
-            except Exception as exc:
-                logger.warning(
-                    "Failed to load local CrossEncoder (%s); falling back to heuristic: %s",
-                    self.model_name,
-                    exc,
-                )
-        return self._model
+    def _load_model(self) -> Any | None:
+        cache_folder = self._model_key[2] or None
+        try:
+            import torch
+            from sentence_transformers import CrossEncoder
+
+            if self.device == "auto":
+                device = "cuda" if torch.cuda.is_available() else "cpu"
+            else:
+                device = self.device
+            if device.startswith("cpu"):
+                torch.set_num_threads(max(1, min(4, (os.cpu_count() or 4) // 2)))
+            logger.info(
+                "loading_cross_encoder",
+                model=self.model_name,
+                device=device,
+                cache_dir=cache_folder,
+                local_files_only=self.local_files_only,
+            )
+            model = CrossEncoder(
+                self.model_name,
+                device=device,
+                cache_folder=cache_folder,
+                local_files_only=self.local_files_only,
+                max_length=self.max_length,
+                activation_fn=torch.nn.Identity(),
+            )
+            logger.info("cross_encoder_loaded", model=self.model_name, device=device)
+            return model
+        except Exception as exc:
+            logger.exception(
+                "cross_encoder_load_failed_using_lexical_fallback",
+                model=self.model_name,
+                device=self.device,
+                cache_dir=cache_folder,
+                local_files_only=self.local_files_only,
+                error_type=type(exc).__name__,
+            )
+            return None
+
+    @property
+    def active_backend_name(self) -> str:
+        return "heuristic" if self._using_fallback else self.backend_name
+
+    @staticmethod
+    def _predict(model: Any, pairs: list[list[str]], batch_size: int) -> list[float]:
+        import torch
+
+        with _MODEL_INFERENCE_LOCK:
+            predictions = model.predict(
+                pairs,
+                batch_size=batch_size,
+                show_progress_bar=False,
+                activation_fn=torch.nn.Identity(),
+                convert_to_numpy=True,
+            )
+        return [float(score) for score in predictions.reshape(-1)]
 
     async def score_pairs(self, query: str, texts: list[str]) -> list[float]:
         model = self._get_model()
@@ -152,19 +248,18 @@ class LocalCrossEncoderBackend:
         pairs = [[query, text] for text in texts]
         import asyncio
 
-        loop = asyncio.get_running_loop()
-        raw_scores = await loop.run_in_executor(None, model.predict, pairs)
-        return [_sigmoid(float(s)) for s in raw_scores]
+        raw_scores = await asyncio.to_thread(self._predict, model, pairs, self.batch_size)
+        return [_sigmoid(score) for score in raw_scores]
 
 
 class CrossEncoderReranker:
-    """Re-scores candidate chunks and applies refusal threshold."""
+    """Re-scores candidate chunks; evidence sufficiency is evaluated separately."""
 
     def __init__(
         self,
         backend: RerankBackend | None = None,
-        min_score: float = DEFAULT_REFUSAL_THRESHOLD,
-        top_k: int = DEFAULT_TOP_K,
+        min_score: float | None = None,
+        top_k: int | None = None,
     ) -> None:
         if backend is not None:
             self.backend = backend
@@ -172,8 +267,12 @@ class CrossEncoderReranker:
             self.backend = CohereRerankBackend(api_key=settings.COHERE_API_KEY)
         else:
             self.backend = LocalCrossEncoderBackend()
-        self.min_score = min_score
-        self.top_k = top_k
+        self.min_score = settings.RERANKER_MIN_SCORE if min_score is None else min_score
+        self.top_k = settings.RERANKER_TOP_K if top_k is None else top_k
+        if not 0.0 <= self.min_score <= 1.0:
+            raise ValueError("min_score must be between 0 and 1")
+        if self.top_k < 1:
+            raise ValueError("top_k must be positive")
 
     async def rerank(
         self,
@@ -183,9 +282,13 @@ class CrossEncoderReranker:
         top_k: int | None = None,
         min_score: float | None = None,
     ) -> RerankResult:
-        """Rerank fused candidates, dropping below threshold or short-circuiting."""
+        """Rank candidates without applying a score threshold from another backend."""
         effective_top_k = top_k if top_k is not None else self.top_k
         effective_min_score = min_score if min_score is not None else self.min_score
+        if effective_top_k < 1:
+            raise ValueError("top_k must be positive")
+        if not 0.0 <= effective_min_score <= 1.0:
+            raise ValueError("min_score must be between 0 and 1")
 
         if not candidates:
             return RerankResult(
@@ -193,38 +296,34 @@ class CrossEncoderReranker:
                 refusal_triggered=True,
                 refusal_message=GROUNDED_REFUSAL_MESSAGE,
                 top_score=0.0,
+                reranker_type=self._active_backend_name(),
+                min_score=effective_min_score,
             )
 
         texts = [chunk.text for chunk in candidates]
-        scores = await self.backend.score_pairs(query, texts)
+        try:
+            scores = await self.backend.score_pairs(query, texts)
+            if len(scores) != len(candidates) or not all(math.isfinite(score) for score in scores):
+                raise ValueError("reranker returned invalid scores")
+            reranker_type = self._active_backend_name()
+        except Exception as exc:
+            logger.exception(
+                "reranker_inference_failed_using_lexical_fallback",
+                error_type=type(exc).__name__,
+                candidates=len(candidates),
+            )
+            scores = await HeuristicRerankBackend().score_pairs(query, texts)
+            reranker_type = "heuristic"
 
         scored_candidates: list[tuple[RetrievedChunk, float]] = list(
             zip(candidates, scores, strict=True)
         )
         scored_candidates.sort(key=lambda pair: pair[1], reverse=True)
-
         top_score = scored_candidates[0][1] if scored_candidates else 0.0
-
-        if top_score < effective_min_score:
-            logger.info(
-                "Cross-encoder top score %.4f is below threshold %.4f; short-circuiting refusal",
-                top_score,
-                effective_min_score,
-            )
-            return RerankResult(
-                chunks=[],
-                refusal_triggered=True,
-                refusal_message=GROUNDED_REFUSAL_MESSAGE,
-                top_score=top_score,
-            )
-
-        accepted_candidates = [
-            pair for pair in scored_candidates if pair[1] >= effective_min_score
-        ][:effective_top_k]
 
         reranked_chunks = [
             RerankedChunk(chunk=chunk, rerank_score=score, rerank_rank=rank)
-            for rank, (chunk, score) in enumerate(accepted_candidates, start=1)
+            for rank, (chunk, score) in enumerate(scored_candidates[:effective_top_k], start=1)
         ]
 
         return RerankResult(
@@ -232,4 +331,15 @@ class CrossEncoderReranker:
             refusal_triggered=False,
             refusal_message=None,
             top_score=top_score,
+            reranker_type=reranker_type,
+            min_score=effective_min_score,
+        )
+
+    def _active_backend_name(self) -> str:
+        return str(
+            getattr(
+                self.backend,
+                "active_backend_name",
+                getattr(self.backend, "backend_name", "cross_encoder"),
+            )
         )

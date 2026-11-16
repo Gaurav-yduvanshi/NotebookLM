@@ -246,16 +246,19 @@ class CitationVerifier:
 
         # 1. Cosine similarity
         if sentence_vec is None:
-            sentence_vec = self.embedding_provider.get_query_embedding(clean_sentence)
-        child_vec = self.embedding_provider.get_query_embedding(child.text)
-        cosine_score = self.compute_cosine_similarity(sentence_vec, child_vec)
+            sentence_vec = self.embedding_provider.get_query_embedding_optional(clean_sentence)
+        child_vec = self.embedding_provider.get_query_embedding_optional(child.text)
+        cosine_score = (
+            self.compute_cosine_similarity(sentence_vec, child_vec)
+            if sentence_vec is not None and child_vec is not None
+            else 0.0
+        )
 
         # 2. Fast NLI Entailment
         nli_score = self.compute_nli_entailment_score(clean_sentence, child.text)
 
         # 3. Composite Support Score:
-        # If cosine_score is high (> 0.65, real dense model), balance both.
-        # If using deterministic fallback (FAST_EMBEDDING_FALLBACK=1), NLI provides the true alignment signal.
+        # NLI remains the support signal when model-based cosine is unavailable.
         if cosine_score >= 0.65:
             composite = 0.4 * cosine_score + 0.6 * nli_score
         else:
@@ -274,7 +277,11 @@ class CitationVerifier:
             return []
 
         clean_sentence = re.sub(r"\[\d+\]", "", sentence).strip()
-        sentence_vec = self.embedding_provider.get_query_embedding(clean_sentence) if clean_sentence else None
+        sentence_vec = (
+            self.embedding_provider.get_query_embedding_optional(clean_sentence)
+            if clean_sentence
+            else None
+        )
 
         results: list[CitationVerificationResult] = []
 
