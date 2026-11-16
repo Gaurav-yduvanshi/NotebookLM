@@ -452,6 +452,74 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
     parse_target = local_path if (local_path and os.path.exists(local_path)) else (raw_bytes or b"")
     if isinstance(parser, PyMuPDFParser):
         blocks = parser.parse(parse_target, pages=pages)
+        text_characters_by_page = {
+            page: sum(len(block.text) for block in blocks if block.page == page)
+            for page in pages
+        }
+        low_text_pages = [
+            page for page, character_count in text_characters_by_page.items()
+            if character_count < 50
+        ]
+        if low_text_pages:
+            pdf_doc = (
+                pymupdf.open(stream=parse_target, filetype="pdf")
+                if isinstance(parse_target, bytes)
+                else pymupdf.open(parse_target)
+            )
+            image_keys: list[str] = []
+            try:
+                s3 = get_s3_client()
+                for page_number in low_text_pages:
+                    page_image = pdf_doc[page_number - 1].get_pixmap(
+                        matrix=pymupdf.Matrix(2, 2),
+                        alpha=False,
+                    ).tobytes("png")
+                    image_key = (
+                        f"ocr-pages/{source_id}/{batch_idx}/page-{page_number}.png"
+                    )
+                    s3.put_object(
+                        Bucket=S3_BUCKET_SCRATCH,
+                        Key=image_key,
+                        Body=page_image,
+                        ContentType="image/png",
+                    )
+                    image_keys.append(image_key)
+            finally:
+                pdf_doc.close()
+
+            from worker.tasks.ocr_tasks import ocr_page_batch
+
+            ocr_result = ocr_page_batch.apply_async(
+                args=(source_id, batch_idx, low_text_pages, image_keys),
+                queue="ingest_ocr_gpu",
+            )
+            ocr_scratch_key = ocr_result.get(
+                timeout=3600,
+                disable_sync_subtasks=False,
+            )
+            ocr_blocks_payload = get_redis_client().get(ocr_scratch_key)
+            if ocr_blocks_payload is None:
+                raise RuntimeError(f"OCR task did not write scratch data: {ocr_scratch_key}")
+            ocr_blocks = [
+                Block.from_dict(item) for item in json.loads(ocr_blocks_payload)
+            ]
+            pages_with_ocr = {block.page for block in ocr_blocks}
+            if pages_with_ocr:
+                blocks = [
+                    block for block in blocks
+                    if block.page not in pages_with_ocr or block.kind == "table"
+                ]
+                blocks.extend(ocr_blocks)
+                blocks.sort(
+                    key=lambda block: (
+                        block.page or 0,
+                        (block.bbox or (0.0, 0.0, 0.0, 0.0))[1],
+                    )
+                )
+                char_offset = 0
+                for block in blocks:
+                    block.char_span = (char_offset, char_offset + len(block.text))
+                    char_offset += len(block.text) + 2
     elif isinstance(parser, PptxParser):
         blocks = parser.parse(parse_target, slides=pages)
     elif isinstance(parser, TrafilaturaWebParser):

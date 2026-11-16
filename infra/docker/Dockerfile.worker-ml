@@ -30,6 +30,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN --mount=type=cache,target=/root/.cache/pip \
     python3.12 -m pip install --upgrade pip && \
     python3.12 -m pip wheel --wheel-dir /wheels \
+    "setuptools>=68" \
     # Celery + Redis broker
     "celery[redis]>=5.4" \
     "redis>=5.0" \
@@ -47,8 +48,8 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     "youtube-transcript-api>=0.6" \
     "tiktoken>=0.7" \
     # PaddleOCR — GPU build (falls back to CPU if CUDA unavailable)
-    "paddlepaddle-gpu>=2.6; sys_platform=='linux'" \
-    "paddleocr>=2.8" \
+    "paddlepaddle-gpu>=2.6,<3; sys_platform=='linux'" \
+    "paddleocr>=2.8,<3" \
     # Tesseract Python binding
     "pytesseract>=0.3" \
     "Pillow>=10.0" \
