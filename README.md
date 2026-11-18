@@ -7,9 +7,9 @@
 [![pgvector](https://img.shields.io/badge/pgvector-0.8-blue)](https://github.com/pgvector/pgvector)
 [![Celery 5](https://img.shields.io/badge/Celery-5.4-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
 [![Redis 7](https://img.shields.io/badge/Redis-7.2-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![Tests](https://img.shields.io/badge/Tests-217%20Passed-brightgreen)](file:///home/gaurav/ml-workspace/NotebookLM/README.md)
+[![Tests](https://img.shields.io/badge/Tests-239%20Passed-brightgreen)](file:///home/gaurav/ml-workspace/NotebookLM/README.md)
 
-A production-grade, open-source clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, two-stage Celery chord orchestration, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, sentence-level streaming citation verification, second-level media playback locators, and a two-host podcast studio.
+A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, two-stage Celery chord orchestration, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, sentence-level streaming citation verification, a reactive multi-format viewer supporting character-span text highlighting and second-level media playback seeking, and a two-host podcast studio.
 
 ---
 
@@ -28,6 +28,7 @@ A production-grade, open-source clone of **Google NotebookLM**. Features multi-f
                                   │  - Socket-Level SSRF Guard    │
                                   │  - Hybrid RAG & Query Rewrite │
                                   │  - Sentence Citation Verifier │
+                                  │  - Canonical Content Delivery │
                                   └───────┬───────────────┬───────┘
                                           │               │
                      Direct Presigned S3  │               │ Redis Stream SSE
@@ -37,7 +38,7 @@ A production-grade, open-source clone of **Google NotebookLM**. Features multi-f
                  │                Celery Worker Fleet               │
                  │                                                  │
                  │   [ingest_io Queue]         [worker-ml Queue]    │
-                 │   - PyMuPDF / Rotation      - PaddleOCR GPU      │
+                 │   - PyMuPDF / Rotation      - PaddleOCR GPU/CPU  │
                  │   - python-docx Interleave  - faster-whisper INT8│
                  │   - python-pptx Slides      - OpenAI Fallback    │
                  │   - Trafilatura Web / SSRF  - Cross-Encoders     │
@@ -62,7 +63,7 @@ A production-grade, open-source clone of **Google NotebookLM**. Features multi-f
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| **Frontend** | Next.js 15, Tailwind CSS, Lucide Icons | 3-panel workspace shell, document/media viewer, studio panel, citation highlights |
+| **Frontend** | Next.js 15, Tailwind CSS, Lucide Icons | 3-panel workspace shell, multi-format viewer, studio panel, citation highlights |
 | **API Gateway** | FastAPI, Uvicorn, Pydantic v2 | High-throughput async REST API, SSE streaming, authentication, SSRF guardrail |
 | **Relational & Search Engine** | ParadeDB PostgreSQL 16 | ACID transactions, native BM25 full-text search with boolean filter pushdown |
 | **Vector Engine** | `pgvector` 0.8 | 1024-dimensional dense vector embeddings with relaxed-order HNSW scan |
@@ -72,11 +73,12 @@ A production-grade, open-source clone of **Google NotebookLM**. Features multi-f
 | **Document Parsers** | PyMuPDF, pdfplumber, python-docx, python-pptx, trafilatura | Document normalization into visual bboxes, slide indices, and character spans |
 | **Media & Audio Transcription** | `youtube-transcript-api`, `faster-whisper` (CTranslate2 INT8), OpenAI Whisper API | Automatic caption extraction, speech-to-text, and second-level timestamp locators |
 | **Embedding & Reranker** | BAAI/bge-m3, BAAI/bge-reranker-v2-m3 | Multilingual dense representation and cross-encoder relevance scoring |
+| **Multi-Format Viewer** | react-pdf, Dynamic Multi-Format Router | Normalized visual bboxes, character-span highlights, and auto-seek media playback |
 | **Audio Overview** | FFmpeg, asyncio.Semaphore | Two-host dialogue synthesis, -16 LUFS audio normalization |
 
 ---
 
-## Implementation Roadmap & Status
+## Development Roadmap & Status
 
 | Phase | Milestone | Deliverables | Status |
 |---|---|---|:---:|
@@ -94,13 +96,13 @@ A production-grade, open-source clone of **Google NotebookLM**. Features multi-f
 | | **Day 12** | `python-pptx` parser (slide locators) & hardened `trafilatura` web ingestion with socket SSRF | ✅ Complete |
 | | **Day 13** | YouTube transcripts & `faster-whisper` audio transcription with timestamp locators | ✅ Complete |
 | | **Day 14** | `ingest_ocr_gpu` worker queue with PaddleOCR/Tesseract low-density fallback | ✅ Complete |
-| | **Day 15** | Multi-format frontend viewer supporting character-span text highlighting and media seeking | ⏳ Upcoming |
+| | **Day 15** | Multi-format frontend viewer supporting character-span text highlighting and media seeking | ✅ Complete |
 | **Week 4** | **Days 16–20** | Studio artifacts (Summary, FAQ, Study Guide, Timeline) & Two-Host Podcast Engine | ⏳ Upcoming |
 | **Week 5** | **Days 21–25** | 100+ QA evaluation harness, token-bucket rate limiter, OpenTelemetry, container hardening | ⏳ Upcoming |
 
 ---
 
-## Multi-Format Ingestion Matrix
+## Multi-Format Ingestion & Viewer Matrix
 
 Every document and media parser outputs ordered sequences of normalized `Block` objects with lossless locator annotations:
 
@@ -116,61 +118,50 @@ class Block:
     time_span: tuple[float, float] | None = None # Media transcript timestamp range (start_sec, end_sec)
 ```
 
-| Source Type | Extensions / Inputs | Primary Locators | Parser Implementation | Key Features |
+| Source Type | Inputs | Primary Locators | Parser Implementation | Frontend Viewer Experience |
 |---|---|---|---|---|
-| **PDF** | `.pdf` | `page`, `bbox` (normalized $[0,1]$) | `PyMuPDFParser` + `pdfplumber` | Rotation-safe matrix coordinate transformation (`rect * page.rotation_matrix`), cross-page table merge into GFM |
-| **DOCX** | `.docx`, `.doc` | `char_start`, `char_end` | `DocxParser` | XML `outlineLvl` heading tracking, interleaved body flow, dynamic table splitting, character spans |
-| **PPTX** | `.pptx`, `.ppt` | `page` (slide #), `bbox`, `char_span` | `PptxParser` | Slide geometry normalization, table GFM conversion, speaker note extraction, hierarchical heading paths |
-| **Web** | `http://`, `https://`, `.html` | `char_start`, `char_end` | `TrafilaturaWebParser` | Socket-level SSRF transport, DNS pinning, boilerplate stripping, GFM table conversion, canonical spans |
-| **YouTube** | URLs (`watch`, `youtu.be`, `shorts`, IDs) | `timestamp_start`, `timestamp_end` | `YouTubeTranscriptParser` | `youtube-transcript-api` dual mode, auto-caption fallback, ~30–60s sentence aggregation, second-level timestamps |
-| **Audio** | `.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, `.aac` | `timestamp_start`, `timestamp_end` | `AudioParser` | Local INT8 `faster-whisper` singleton caching, OpenAI Whisper API fallback toggle, speech pause splitting |
+| **PDF** | `.pdf` | `page`, `bbox` (normalized $[0,1]$) | `PyMuPDFParser` + `pdfplumber` | `DynamicPdfCanvas`: Normalized bounding boxes, page jump, zoom, rotation |
+| **DOCX** | `.docx`, `.doc` | `char_start`, `char_end` | `DocxParser` | `TextViewer`: Character-span highlight, auto-scroll, word count, font sizing |
+| **Web / URL** | `http://`, `https://` | `char_start`, `char_end` | `TrafilaturaWebParser` + SSRF | `TextViewer`: Formatted web content, cited passage pulsing, reading time |
+| **Text** | `.txt`, `.md`, `.csv` | `char_start`, `char_end` | `TextParser` | `TextViewer`: Markdown preservation, citation badges, copy to clipboard |
+| **PPTX** | `.pptx`, `.ppt` | `page` (slide #), `char_span` | `PptxParser` | `TextViewer`: Slide-by-slide structure, notes preview, character-span highlights |
+| **YouTube** | URLs (`watch`, `youtu.be`) | `timestamp_start`, `timestamp_end` | `YouTubeTranscriptParser` | `MediaViewer`: Responsive YouTube player with second-level timestamp seeking |
+| **Audio** | `.mp3`, `.wav`, `.m4a` | `timestamp_start`, `timestamp_end` | `AudioParser` (faster-whisper) | `MediaViewer`: Interactive HTML5 audio player, timeline scrubber, 1x-2x speeds |
 
 ---
 
-## Core Technical Invariants & Capabilities
+## Multi-Format Frontend Viewer (Day 15 Architecture)
 
-### 1. YouTube & Audio Transcription Fleet
-- **YouTube Ingestion (`worker/ingestion/parsers/youtube.py`)**:
-  - URL Regex extractor resolving standard watch URLs, `youtu.be`, embeds, shorts, live streams, and 11-char IDs.
-  - Compatible with modern `youtube-transcript-api>=1.0` (`YouTubeTranscriptApi().fetch(...)` / `.list(...)`) and legacy `get_transcript()`.
-  - Multi-tier language resolution: human-authored English -> auto-generated English -> any available language.
-  - Groups granular caption fragments (1–5s) into coherent paragraph blocks (~30–60s) guided by sentence punctuation (`.`, `!`, `?`) and pause thresholds.
-- **Audio Transcription (`worker/ingestion/parsers/audio.py`)**:
-  - Local speech recognition powered by `faster-whisper` (CTranslate2 INT8 CPU/CUDA) with lazy singleton model caching.
-  - Cloud OpenAI Whisper API (`whisper-1`) fallback toggle (`WHISPER_CLOUD_FALLBACK=true` or `cloud_fallback=True` argument) via `httpx` multipart requests with `response_format="verbose_json"` and `timestamp_granularities=["segment"]`.
-  - Automatic graceful failover to cloud transcription if local inference fails and `OPENAI_API_KEY` is present.
-- **Second-Level Timestamp Locators**:
-  - Structure-aware chunker aggregates `time_span` across constitutive blocks:
-    $$\text{timestamp\_start} = \min(\{t_{\text{start}}\}), \quad \text{timestamp\_end} = \max(\{t_{\text{end}}\})$$
-  - Persisted directly to `child_chunks` table for direct seek-to-timestamp player navigation upon citation click.
+The Day 15 frontend viewer provides deep, interactive citation inspection for every supported source format:
 
-### 2. Socket-Level SSRF Protection Transport (`apps/api/app/core/ssrf_transport.py`)
-- Outbound scraping protection enforcing DNS resolution before socket creation.
-- Blocks RFC 1918, RFC 1122 loopback, RFC 3927 link-local/cloud metadata (`169.254.169.254`, `fd00:ec2::254`), RFC 6598 CGNAT, and IPv4-mapped IPv6 (`::ffff:0:0/96`).
-- Socket-level DNS pinning connects directly to verified IP while preserving TLS SNI and HTTP `Host` headers.
-- Re-evaluates URLs and resolved IPs on every redirect hop (max 3 hops) with a 15 MB streaming payload cap.
+```
+User clicks citation badge [n] in Chat
+                 │
+                 ▼
+     WorkspaceLayout.tsx
+  - Resolves target Source by citation.source_id
+  - Activates right panel "Source Viewer" tab
+                 │
+                 ├── If type == "pdf":
+                 │     Passes normalized bounding boxes & page to PdfCanvas
+                 │     -> Highlights pulsing bounding box on PDF page
+                 │
+                 ├── If type in {"docx", "url", "text", "pptx"}:
+                 │     Calls GET /sources/{id}/content
+                 │     Passes {char_start, char_end, quote} to TextViewer
+                 │     -> Highlights text span with glowing ring & auto-scrolls
+                 │
+                 └── If type in {"youtube", "audio"}:
+                       Passes {timestamp_start, timestamp_end, quote} to MediaViewer
+                       -> Seeks audio / YouTube to exact timestamp & begins playback
+```
 
-### 3. Structure-Aware Parent-Child Chunker (`worker/ingestion/chunker.py`)
-- **Parent Chunks (600–800 tokens)**: Groups blocks sharing the same `heading_path` to preserve complete contextual sections for the LLM synthesis prompt.
-- **Child Chunks (150–200 tokens)**: Subdivides parent chunks with a 15% sliding sentence overlap for high-precision dense vector indexing and BM25 scoring.
-- **Clean Text vs. Contextualized Embeddings**:
-  - `child_chunks.text`: Pure, unprefixed text ensuring clean BM25 scoring and exact citation quotes.
-  - `child_chunks.section_path`: Stored separately (`"Chapter 1 > Section 2"`).
-  - `embedding_input`: Contextualized prefix prepended only during vector generation:  
-    `f"[Document: {source_title} | Section: {section_path}] {child_text}"`.
+### Key Components
 
-### 4. Hybrid Retrieval & Reranker Pipeline
-- **ParadeDB BM25**: Native PostgreSQL `pg_search` engine with ICU multilingual tokenizer and boolean filter pushdown (`WHERE notebook_id = :id AND source_id IN (...)`).
-- **pgvector HNSW**: Filtered iterative vector search (`SET LOCAL hnsw.iterative_scan = 'relaxed_order'`) searching 1024-dimensional BAAI/bge-m3 embeddings.
-- **Reciprocal Rank Fusion (RRF)**: Combines top-30 BM25 and top-30 vector results ($k=60$):
-  $$RRF(d) = \sum_{m \in \{bm25, vector\}} \frac{1}{k + rank_m(d)}$$
-- **Cross-Encoder Reranking**: BAAI/bge-reranker-v2-m3 scores candidates; filters chunks below calibrated threshold ($< 0.25$) to trigger grounded refusals when evidence is insufficient.
-- **Parent Deduplication**: Maps top 8 child chunks to distinct parent chunks, preloading sibling child chunks for sub-alignment citation verification.
-
-### 5. Sentence-Level Streaming Citation Verifier
-- **Pre-Allocated Message IDs**: `POST /notebooks/{id}/chat` emits `stream_start` with pre-allocated UUID for resumability.
-- **Sentence Buffer**: Buffers streamed tokens into complete grammatical sentences before emitting to client.
-- **Two-Tier Verification**: Verifies claims against candidate child chunks using cosine similarity ($\ge 0.72$) and NLI entailment scoring ($\ge 0.65$), attaching interactive `[n]` citation badges with bounding boxes, character spans, or audio timestamps.
+1. **`DocumentViewer.tsx`**: Central smart router dynamically rendering `PdfCanvas`, `TextViewer`, `MediaViewer`, or image preview depending on source MIME type.
+2. **`TextViewer.tsx`**: Renders canonical document text with character-span highlighting (`<mark>` segments), active pulse animation, word/reading-time statistics, font-size adjustment, and clipboard copy.
+3. **`MediaViewer.tsx`**: Features responsive YouTube embed with auto-seeking (`start={seconds}`), full HTML5 audio player with interactive scrubber, volume control, variable speeds (1x, 1.25x, 1.5x, 2x), and an active evidence citation quote card.
+4. **`WorkspaceLayout.tsx`**: Integrated 3-panel layout coordinating chat messages, interactive citation click handlers, source selection grounding, and viewer synchronization.
 
 ---
 
@@ -179,7 +170,7 @@ class Block:
 ### 1. Prerequisites
 - Docker & Docker Compose v2+
 - Python 3.12+
-- Node.js 20+ & pnpm (for frontend development)
+- Node.js 20+ & npm / pnpm
 
 ### 2. Environment Configuration
 ```bash
@@ -192,29 +183,18 @@ cp .env.example .env
 All commands are run from the project root directory (`notebook-clone/`).
 
 #### Option A: Run on CPU (Default)
-Starts the stack using the lightweight CPU-based ML worker:
+Builds and starts the stack using the lightweight CPU-based ML worker:
 ```bash
-docker compose up -d
+docker compose up --build -d
 # Or: make up-cpu
 ```
 
 #### Option B: Run on NVIDIA GPU
 Starts the stack with NVIDIA CUDA acceleration enabled for `worker-ml` (PaddleOCR, faster-whisper):
 ```bash
-docker compose -f docker-compose.gpu.yml up -d
+docker compose -f docker-compose.gpu.yml up --build -d
 # Or: make up-gpu
 ```
-
-> **Note:**
-> - Initial container startup will automatically build missing images.
-> - To rebuild images after changing dependencies, run `make build` or `make build-gpu`.
-> - Source code directories (`worker/`, `apps/api/`) are volume-mounted with hot-reload, so code changes take effect immediately without rebuilding.
-> - Downloaded model weights (SentenceTransformers, faster-whisper, PaddleOCR) are automatically cached in persistent Docker volumes (`hf_cache`, `paddle_cache`).
-> - Both commands use the exact same service names and volumes. To stop the stack, simply run:
-> ```bash
-> docker compose down
-> # Or: make down
-> ```
 
 Verify ParadeDB extensions and health:
 ```bash
@@ -231,20 +211,32 @@ curl -f http://localhost:8000/health/ready
 
 ## Running the Automated Test Suite
 
-The project includes **217 comprehensive automated tests** across the API Gateway and Worker fleets.
+The project includes **239 comprehensive automated tests** across the API Gateway and Worker fleets.
 
-### 1. Run All Tests (217 tests)
+### 1. Run Complete Test Suite (239 tests)
 ```bash
 cd notebook-clone
-FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests apps/api/tests -v
+FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest apps/api/tests worker/tests -v
 ```
 
-### 2. Run Worker Ingestion Tests (73 tests)
+### 2. Run API Gateway Tests (157 tests)
+```bash
+cd notebook-clone
+FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest apps/api/tests -v
+```
+Tests verify:
+- Argon2id password hashing, JWT authentication, and token expiry (`test_auth.py`, `test_security.py`)
+- Notebook CRUD and optimistic concurrency versioning (`test_notebooks.py`)
+- Presigned S3 direct upload URLs, confirmation, quotas, and canonical content delivery (`test_sources.py`)
+- Socket-level SSRF transport, private IP blocking, DNS pinning, and size caps (`test_ssrf_transport.py`)
+- Hybrid RAG retrieval (HNSW + BM25 + RRF) and cross-encoder reranking (`test_retrieval.py`, `test_reranker.py`)
+- Streaming SSE chat, XML-delimited prompts, and citation verification (`test_chat_sse.py`, `test_citation_verifier.py`)
+
+### 3. Run Worker Ingestion Tests (82 tests)
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests -v
 ```
-
 Tests verify:
 - YouTube transcript fetching, snippet aggregation, and fallback (`test_youtube_parser.py`)
 - Audio transcription via `faster-whisper` and OpenAI Whisper API fallback (`test_audio_parser.py`)
@@ -253,84 +245,17 @@ Tests verify:
 - DOCX sequential body traversal and character spans (`test_docx_parser.py`)
 - PPTX visual order, slide locators, GFM tables, and speaker notes (`test_pptx_parser.py`)
 - Trafilatura web parsing, metadata extraction, and SSRF blocking (`test_url_parser.py`)
-- Parser framework registration across type, extension, and MIME (`test_parser_framework.py`)
+- PaddleOCR and Tesseract fallback page OCR (`test_ocr_tasks.py`)
 - Resumable two-stage Celery chord execution and Redis scratch keys (`test_ingestion_chord.py`)
 - Embedding batcher, cache hits, and deterministic vectors (`test_embedder.py`)
 - Redis Streams progress events (`test_events.py`)
 
-### 3. Run API Gateway Tests (144 tests)
+### 4. Build Frontend Web Application
 ```bash
-cd notebook-clone
-FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest apps/api/tests -v
+cd notebook-clone/apps/web
+npm run build
 ```
-
-Tests verify:
-- Argon2id password hashing, JWT authentication, and token expiry (`test_auth.py`, `test_security.py`)
-- Notebook CRUD and optimistic concurrency versioning (`test_notebooks.py`)
-- Presigned S3 direct upload URLs, confirmation, and quotas (`test_sources.py`)
-- Socket-level SSRF transport, private IP blocking, DNS pinning, and size caps (`test_ssrf_transport.py`)
-- Hybrid RAG retrieval (HNSW + BM25 + RRF) and cross-encoder reranking (`test_retrieval.py`, `test_reranker.py`)
-- Streaming SSE chat, XML-delimited prompts, and citation verification (`test_chat_sse.py`, `test_citation_verifier.py`)
-
----
-
-## Interactive Verification & CLI Demos
-
-### 1. YouTube Caption Extraction Demo
-```bash
-cd notebook-clone
-.venv/bin/python -c "
-from worker.ingestion import get_parser_for_source_type
-from unittest.mock import MagicMock, patch
-
-parser = get_parser_for_source_type('youtube')
-mock_fetched = MagicMock()
-mock_fetched.to_raw_data.return_value = [
-    {'text': 'Welcome to the deep learning tutorial.', 'start': 0.0, 'duration': 4.5},
-    {'text': 'Today we explore self-attention in transformers.', 'start': 4.5, 'duration': 5.5},
-]
-with patch('worker.ingestion.parsers.youtube.YouTubeTranscriptApi') as mock_api:
-    mock_api.return_value.fetch.return_value = mock_fetched
-    blocks = parser.parse('https://www.youtube.com/watch?v=dQw4w9WgXcQ', source_title='Transformer Lecture')
-    print(f'Parsed {len(blocks)} block(s):')
-    for b in blocks:
-        print(f'  time_span={b.time_span} text={b.text!r}')
-"
-```
-
-### 2. Audio Transcription Demo (Local & Cloud Fallback)
-```bash
-cd notebook-clone
-.venv/bin/python -c "
-from worker.ingestion import get_parser_for_source_type
-from unittest.mock import MagicMock, patch
-import io
-
-parser = get_parser_for_source_type('audio')
-seg = MagicMock(start=0.0, end=4.2, text='Transcribed audio segment.')
-mock_model = MagicMock()
-mock_model.transcribe.return_value = ([seg], MagicMock())
-
-with patch('worker.ingestion.parsers.audio.get_cached_whisper_model', return_value=mock_model):
-    blocks = parser.parse(io.BytesIO(b'audio-bytes'), source_title='Recorded Meeting')
-    print(f'Parsed {len(blocks)} block(s):')
-    for b in blocks:
-        print(f'  time_span={b.time_span} text={b.text!r}')
-"
-```
-
-### 3. Socket-Level SSRF Protection Demo
-```bash
-cd notebook-clone
-PYTHONPATH=. .venv/bin/python -c "
-from app.core.ssrf_transport import safe_fetch_url, SSRFProtectionError
-for url in ['http://127.0.0.1:8000', 'http://169.254.169.254/latest/meta-data/', 'http://localhost']:
-    try:
-        safe_fetch_url(url)
-    except SSRFProtectionError as exc:
-        print(f'[BLOCKED] {url} -> {exc}')
-"
-```
+Verifies Next.js 15 App Router compilation, static page generation, and strict TypeScript types across all viewer components.
 
 ---
 
@@ -352,6 +277,7 @@ for url in ['http://127.0.0.1:8000', 'http://169.254.169.254/latest/meta-data/',
 | `DELETE` | `/sources/{id}` | Remove source, delete S3 object, cascade chunks | Bearer |
 | `GET` | `/sources/{id}/events` | Resumable Redis Stream SSE progress stream (`Last-Event-ID`) | Bearer |
 | `GET` | `/sources/{id}/view-url` | Generate short-lived presigned GET URL for source viewing | Bearer |
+| `GET` | `/sources/{id}/content` | Retrieve canonical reconstructed text content & metadata | Bearer |
 | `POST` | `/notebooks/{id}/chat` | SSE streaming chat with citations and grounding verification | Bearer |
 | `GET` | `/notebooks/{id}/messages` | Retrieve conversation history and persisted citation state | Bearer |
 
