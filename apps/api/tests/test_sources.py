@@ -292,3 +292,25 @@ class TestSourceManagement:
         assert view_resp.status_code == 200
         assert "get_url" in view_resp.json()
         assert "X-Amz-Signature" in view_resp.json()["get_url"]
+
+    async def test_get_source_content(
+        self,
+        client: AsyncClient,
+        auth_headers: dict[str, str],
+        user_a_notebook: str,
+    ):
+        upload_resp = await client.post(
+            f"/notebooks/{user_a_notebook}/sources/upload-url",
+            headers=auth_headers,
+            json={"filename": "notes.txt", "size": 1024, "mime_type": "text/plain"},
+        )
+        source_id = upload_resp.json()["source_id"]
+
+        content_resp = await client.get(f"/sources/{source_id}/content", headers=auth_headers)
+        assert content_resp.status_code == 200
+        data = content_resp.json()
+        assert data["id"] == source_id
+        assert data["title"] == "notes.txt"
+        assert data["type"] == "text"
+        assert "content" in data
+        assert "meta" in data

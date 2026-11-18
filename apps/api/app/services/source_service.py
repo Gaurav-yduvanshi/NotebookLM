@@ -18,6 +18,7 @@ from app.core.config import settings
 from app.models.orm import Notebook, Source
 from app.models.schemas import (
     ConfirmUploadResponse,
+    SourceContentResponse,
     SourceOut,
     SourceViewUrlResponse,
     UploadUrlResponse,
@@ -286,4 +287,34 @@ async def get_source_view_url(
 
     view_url = storage_service.generate_presigned_view_url(source.storage_key)
     return SourceViewUrlResponse(get_url=view_url)
+
+
+async def get_source_content(
+    db: AsyncSession,
+    source_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> SourceContentResponse:
+    """Retrieve canonical reconstructed text content and metadata of a source."""
+    source = await get_user_source(db, source_id=source_id, user_id=user_id)
+
+    from app.models.orm import ParentChunk
+
+    stmt = (
+        select(ParentChunk)
+        .where(ParentChunk.source_id == source_id)
+        .order_by(ParentChunk.ordinal.asc())
+    )
+    result = await db.execute(stmt)
+    parents = result.scalars().all()
+
+    content = "\n\n".join(p.text for p in parents) if parents else ""
+
+    return SourceContentResponse(
+        id=source.id,
+        title=source.title,
+        type=source.type,
+        content=content,
+        meta=source.meta or {},
+    )
+
 
