@@ -6,9 +6,11 @@ Configures middleware, CORS, routers, lifespan events, and health endpoint.
 """
 from __future__ import annotations
 
+import importlib.util
+import os
 import time
-from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import FastAPI, Request, Response
@@ -16,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.core.logging import configure_logging, request_id_var, get_request_id
+from app.core.logging import configure_logging, request_id_var
 
 # Configure logging before importing anything that logs
 configure_logging()
@@ -32,6 +34,21 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         env=settings.APP_ENV,
         embedding_model=settings.EMBEDDING_MODEL_ID,
     )
+    sentence_transformers_available = (
+        importlib.util.find_spec("sentence_transformers") is not None
+    )
+    log.info(
+        "rag_model_runtime",
+        sentence_transformers_available=sentence_transformers_available,
+        embedding_model=settings.EMBEDDING_MODEL_ID,
+        reranker_model=settings.RERANKER_MODEL_ID,
+        reranker_device=settings.RERANKER_DEVICE,
+        model_cache=os.getenv("HF_HOME") or os.getenv("SENTENCE_TRANSFORMERS_HOME"),
+        reranker_local_files_only=settings.RERANKER_LOCAL_FILES_ONLY,
+        model_loading="lazy_on_first_query",
+    )
+    if not sentence_transformers_available:
+        log.error("rag_model_dependency_missing", dependency="sentence-transformers")
     yield
     log.info("Shutting down NotebookLM Clone API")
 

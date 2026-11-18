@@ -48,6 +48,17 @@ def test_deterministic_vector_generation() -> None:
     assert abs(norm - 1.0) < 1e-3
 
 
+def test_missing_production_embedding_model_does_not_store_synthetic_vectors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("FAST_EMBEDDING_FALLBACK", raising=False)
+    provider = EmbeddingModelProvider(model_id="test-unavailable-model", dim=1024)
+    monkeypatch.setattr(provider, "_get_sentence_transformer", lambda: None)
+
+    with pytest.raises(RuntimeError, match="refusing to store synthetic vectors"):
+        provider.compute_embeddings(["A production document chunk"])
+
+
 @pytest.mark.asyncio
 async def test_embedding_batcher_cache_hit_and_miss(db_session: AsyncSession) -> None:
     """

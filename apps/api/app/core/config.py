@@ -74,6 +74,14 @@ class Settings(BaseSettings):
     # ── Embeddings ───────────────────────────────────────────────────────────
     EMBEDDING_MODEL_ID: str = "BAAI/bge-m3"
     EMBEDDING_DIM: int = 1024
+    RERANKER_MODEL_ID: str = "BAAI/bge-reranker-v2-m3"
+    RERANKER_DEVICE: str = "cpu"
+    RERANKER_LOCAL_FILES_ONLY: bool = False
+    RERANKER_MIN_SCORE: float = Field(default=0.25, ge=0.0, le=1.0)
+    RERANKER_TOP_K: int = Field(default=8, ge=1)
+    RERANKER_BATCH_SIZE: int = Field(default=4, ge=1)
+    RERANKER_MAX_LENGTH: int = Field(default=512, ge=1)
+    RERANKER_FALLBACK_MIN_COVERAGE: float = Field(default=0.5, ge=0.0, le=1.0)
 
     # ── CORS ─────────────────────────────────────────────────────────────────
     CORS_ORIGINS: list[AnyHttpUrl] = ["http://localhost:3000"]

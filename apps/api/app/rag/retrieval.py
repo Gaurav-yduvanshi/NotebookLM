@@ -57,12 +57,26 @@ class RetrievedChunk:
     bm25_rank: int | None
 
 
+@dataclass(frozen=True, slots=True)
+class RetrievalDiagnostics:
+    """Counts from the candidate lists before and after rank fusion."""
+
+    vector_results: int
+    bm25_results: int
+    merged_results: int
+    unique_chunks: int
+
+
 def _validate_search_options(
-    query_embedding: list[float], candidate_limit: int, limit: int, ef_search: int, rrf_k: int
+    query_embedding: list[float] | None,
+    candidate_limit: int,
+    limit: int,
+    ef_search: int,
+    rrf_k: int,
 ) -> None:
-    if len(query_embedding) != EMBEDDING_DIMENSION:
+    if query_embedding is not None and len(query_embedding) != EMBEDDING_DIMENSION:
         raise ValueError(f"query_embedding must have {EMBEDDING_DIMENSION} dimensions")
-    if not all(math.isfinite(value) for value in query_embedding):
+    if query_embedding is not None and not all(math.isfinite(value) for value in query_embedding):
         raise ValueError("query_embedding values must all be finite")
     if candidate_limit < 1 or limit < 1 or ef_search < 1 or rrf_k < 1:
         raise ValueError("candidate_limit, limit, ef_search, and rrf_k must be positive")
@@ -82,7 +96,7 @@ class HybridRetriever:
         *,
         notebook_id: uuid.UUID,
         query_text: str,
-        query_embedding: list[float],
+        query_embedding: list[float] | None,
         embedding_model_id: str,
         source_ids: list[uuid.UUID] | None = None,
         candidate_limit: int = 30,
@@ -90,6 +104,34 @@ class HybridRetriever:
         ef_search: int = 100,
         rrf_k: int = 60,
     ) -> list[RetrievedChunk]:
+        chunks, _ = await self.search_with_diagnostics(
+            session,
+            notebook_id=notebook_id,
+            query_text=query_text,
+            query_embedding=query_embedding,
+            embedding_model_id=embedding_model_id,
+            source_ids=source_ids,
+            candidate_limit=candidate_limit,
+            limit=limit,
+            ef_search=ef_search,
+            rrf_k=rrf_k,
+        )
+        return chunks
+
+    async def search_with_diagnostics(
+        self,
+        session: AsyncSession,
+        *,
+        notebook_id: uuid.UUID,
+        query_text: str,
+        query_embedding: list[float] | None,
+        embedding_model_id: str,
+        source_ids: list[uuid.UUID] | None = None,
+        candidate_limit: int = 30,
+        limit: int = 8,
+        ef_search: int = 100,
+        rrf_k: int = 60,
+    ) -> tuple[list[RetrievedChunk], RetrievalDiagnostics]:
         """Return the top ``limit`` chunks for a notebook-scoped query.
 
         Caller owns the session/transaction lifetime. ``set_config(..., true)``
@@ -104,32 +146,34 @@ class HybridRetriever:
             list(dict.fromkeys(source_ids)) if source_ids is not None else None
         )
         if normalized_source_ids == []:
-            return []
+            return [], RetrievalDiagnostics(0, 0, 0, 0)
 
-        await session.execute(
-            text("SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)")
-        )
-        await session.execute(
-            text("SELECT set_config('hnsw.ef_search', :ef_search, true)"),
-            {"ef_search": str(ef_search)},
-        )
-
-        vector_statement = self._vector_statement(normalized_source_ids)
-        vector_statement = vector_statement.bindparams(
-            bindparam("query_embedding", type_=Vector(EMBEDDING_DIMENSION))
-        )
-        vector_rows = (
+        vector_rows: list[Any] = []
+        if query_embedding is not None:
             await session.execute(
-                vector_statement,
-                {
-                    "notebook_id": notebook_id,
-                    "source_ids": normalized_source_ids,
-                    "embedding_model_id": embedding_model_id,
-                    "query_embedding": query_embedding,
-                    "candidate_limit": candidate_limit,
-                },
+                text("SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)")
             )
-        ).mappings().all()
+            await session.execute(
+                text("SELECT set_config('hnsw.ef_search', :ef_search, true)"),
+                {"ef_search": str(ef_search)},
+            )
+
+            vector_statement = self._vector_statement(normalized_source_ids)
+            vector_statement = vector_statement.bindparams(
+                bindparam("query_embedding", type_=Vector(EMBEDDING_DIMENSION))
+            )
+            vector_rows = (
+                await session.execute(
+                    vector_statement,
+                    {
+                        "notebook_id": notebook_id,
+                        "source_ids": normalized_source_ids,
+                        "embedding_model_id": embedding_model_id,
+                        "query_embedding": query_embedding,
+                        "candidate_limit": candidate_limit,
+                    },
+                )
+            ).mappings().all()
 
         bm25_statement = self._bm25_statement(normalized_source_ids)
         bm25_rows = (
@@ -156,7 +200,111 @@ class HybridRetriever:
             fused.values(),
             key=lambda item: (-item["rrf_score"], str(item["id"])),
         )[:limit]
-        return [RetrievedChunk(**item) for item in ordered]
+        chunks = [RetrievedChunk(**item) for item in ordered]
+        diagnostics = RetrievalDiagnostics(
+            vector_results=len(vector_rows),
+            bm25_results=len(bm25_rows),
+            merged_results=len(vector_rows) + len(bm25_rows),
+            unique_chunks=len(fused),
+        )
+        return chunks, diagnostics
+
+    async def search_representative(
+        self,
+        session: AsyncSession,
+        *,
+        notebook_id: uuid.UUID,
+        source_ids: list[uuid.UUID] | None = None,
+        limit: int = 8,
+    ) -> list[RetrievedChunk]:
+        chunks, _ = await self.search_representative_with_diagnostics(
+            session,
+            notebook_id=notebook_id,
+            source_ids=source_ids,
+            limit=limit,
+        )
+        return chunks
+
+    async def search_representative_with_diagnostics(
+        self,
+        session: AsyncSession,
+        *,
+        notebook_id: uuid.UUID,
+        source_ids: list[uuid.UUID] | None = None,
+        limit: int = 8,
+    ) -> tuple[list[RetrievedChunk], RetrievalDiagnostics]:
+        """Select chunks distributed across the notebook's sources and pages."""
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        normalized_source_ids = (
+            list(dict.fromkeys(source_ids)) if source_ids is not None else None
+        )
+        if normalized_source_ids == []:
+            return [], RetrievalDiagnostics(0, 0, 0, 0)
+
+        source_filter = (
+            "AND source_id = ANY(CAST(:source_ids AS uuid[]))"
+            if normalized_source_ids is not None
+            else ""
+        )
+        statement = text(f"""
+            WITH scoped_chunks AS (
+                SELECT {_SELECT_FIELDS},
+                       ordinal,
+                       ntile(:sample_count) OVER (
+                           PARTITION BY source_id ORDER BY ordinal
+                       ) AS sample_bucket
+                FROM child_chunks
+                WHERE notebook_id = :notebook_id
+                  {source_filter}
+            ),
+            bucketed_chunks AS (
+                SELECT *,
+                       row_number() OVER (
+                           PARTITION BY source_id, sample_bucket ORDER BY ordinal
+                       ) AS bucket_rank
+                FROM scoped_chunks
+            )
+            SELECT {_SELECT_FIELDS}, sample_bucket
+            FROM bucketed_chunks
+            WHERE bucket_rank = 1
+            ORDER BY sample_bucket, source_id
+            LIMIT :limit
+        """)
+        rows = (
+            await session.execute(
+                statement,
+                {
+                    "notebook_id": notebook_id,
+                    "source_ids": normalized_source_ids,
+                    "sample_count": limit,
+                    "limit": limit,
+                },
+            )
+        ).mappings().all()
+        chunks = [
+            RetrievedChunk(
+                **{
+                    **{field: row[field] for field in (
+                        "id", "parent_id", "source_id", "notebook_id", "text", "section_path",
+                        "page_number", "bboxes", "char_start", "char_end", "timestamp_start",
+                        "timestamp_end",
+                    )},
+                    "rrf_score": 1.0 / (60 + rank),
+                    "vector_distance": None,
+                    "bm25_score": None,
+                    "vector_rank": None,
+                    "bm25_rank": None,
+                }
+            )
+            for rank, row in enumerate(rows, start=1)
+        ]
+        return chunks, RetrievalDiagnostics(
+            vector_results=0,
+            bm25_results=0,
+            merged_results=len(rows),
+            unique_chunks=len(rows),
+        )
 
     @staticmethod
     def _vector_statement(source_ids: list[uuid.UUID] | None):
@@ -179,13 +327,14 @@ class HybridRetriever:
     def _bm25_statement(source_ids: list[uuid.UUID] | None):
         pushdown_terms = [
             "paradedb.term('notebook_id', CAST(:notebook_term AS text))",
-            "paradedb.parse(CAST(:query_text AS text))",
+            "paradedb.match(CAST('text' AS text), CAST(:query_text AS text))",
         ]
         source_filter = ""
         if source_ids is not None:
             pushdown_terms.insert(
                 1,
-                "paradedb.term_set('source_id', CAST(:source_terms AS text[]))",
+                "paradedb.term_set(CAST('source_id' AS text), "
+                "CAST(:source_terms AS text[]))",
             )
             source_filter = "AND source_id = ANY(CAST(:source_ids AS uuid[]))"
         must_terms = ",\n                    ".join(pushdown_terms)

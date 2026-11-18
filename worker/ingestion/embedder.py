@@ -46,6 +46,7 @@ class EmbeddingModelProvider:
         self.dim = dim
         self._model: Any = None
         self._model_load_attempted = False
+        self._model_load_error: Exception | None = None
 
     def _get_sentence_transformer(self) -> Any:
         """Lazily load SentenceTransformer model if available with process-level caching."""
@@ -72,10 +73,11 @@ class EmbeddingModelProvider:
             log.info("sentence_transformer_loaded", model=self.model_id)
         except Exception as exc:
             log.warning(
-                "sentence_transformer_load_failed_using_fallback",
-                error=str(exc),
+                "sentence_transformer_load_failed",
+                error_type=type(exc).__name__,
                 model=self.model_id,
             )
+            self._model_load_error = exc
             self._model = None
             _PROCESS_MODEL_CACHE[self.model_id] = None
 
@@ -87,25 +89,35 @@ class EmbeddingModelProvider:
             return []
 
         model = self._get_sentence_transformer()
-        if model is not None:
-            try:
-                raw_embeddings = model.encode(texts, normalize_embeddings=True)
-                vectors: list[list[float]] = []
-                for emb in raw_embeddings:
-                    vec = [float(v) for v in emb]
-                    # Ensure exact dimension matches self.dim
-                    if len(vec) < self.dim:
-                        vec.extend([0.0] * (self.dim - len(vec)))
-                    elif len(vec) > self.dim:
-                        vec = vec[: self.dim]
-                    vectors.append(vec)
-                return vectors
-            except Exception as exc:
-                log.warning("model_encode_failed_using_deterministic_fallback", error=str(exc))
+        if model is None:
+            if os.getenv("FAST_EMBEDDING_FALLBACK") == "1":
+                return [self._generate_deterministic_vector(t) for t in texts]
+            raise RuntimeError(
+                f"Embedding model {self.model_id!r} is unavailable; refusing to store "
+                "synthetic vectors under the production model ID"
+            ) from self._model_load_error
 
-        # Deterministic normalized pseudo-dense vector fallback
-        # Used when offline, during fast unit testing, or if model weights are not downloaded
-        return [self._generate_deterministic_vector(t) for t in texts]
+        try:
+            raw_embeddings = model.encode(texts, normalize_embeddings=True)
+            vectors = [[float(v) for v in emb] for emb in raw_embeddings]
+        except Exception as exc:
+            log.exception(
+                "embedding_model_encode_failed",
+                model=self.model_id,
+                error_type=type(exc).__name__,
+            )
+            if os.getenv("FAST_EMBEDDING_FALLBACK") == "1":
+                return [self._generate_deterministic_vector(t) for t in texts]
+            raise RuntimeError(
+                f"Embedding model {self.model_id!r} failed to generate document vectors"
+            ) from exc
+
+        if any(len(vector) != self.dim for vector in vectors):
+            raise RuntimeError(
+                f"Embedding model {self.model_id!r} returned a vector with an "
+                f"unexpected dimension (expected {self.dim})"
+            )
+        return vectors
 
     def _generate_deterministic_vector(self, text: str) -> list[float]:
         """Generate a deterministic 1024-d unit vector from text sha256."""
