@@ -85,6 +85,14 @@ export interface SourceViewUrlResponse {
   get_url: string;
 }
 
+export interface SourceContentResponse {
+  id: string;
+  title: string;
+  type: SourceType;
+  content: string;
+  meta: Record<string, any>;
+}
+
 export interface DeleteResponse {
   success: boolean;
 }
@@ -95,6 +103,16 @@ export interface ChatMessage {
   content: string;
   created_at?: string;
   citations?: Citation[];
+}
+
+export interface CitationLocator {
+  type: SourceType;
+  page?: number;
+  bboxes?: any;
+  char_start?: number;
+  char_end?: number;
+  timestamp_start?: number;
+  timestamp_end?: number;
 }
 
 export interface Citation {
@@ -108,10 +126,28 @@ export interface Citation {
   reason?: string;
   page?: number;
   bboxes?: any;
-  locator?: {
-    type: SourceType;
-    page?: number;
-    bboxes?: any;
-  };
+  char_start?: number;
+  char_end?: number;
+  timestamp_start?: number;
+  timestamp_end?: number;
+  locator?: CitationLocator;
+}
+
+export interface TextHighlight {
+  id?: string;
+  char_start: number;
+  char_end: number;
+  quote?: string;
+  label?: string;
+  active?: boolean;
+}
+
+export interface MediaSeek {
+  id?: string;
+  timestamp_start: number;
+  timestamp_end?: number;
+  label?: string;
+  quote?: string;
+  autoPlay?: boolean;
 }
 
