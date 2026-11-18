@@ -22,7 +22,7 @@ import { Header } from "./Header";
 import { SourceList } from "../sources/SourceList";
 import { UploadModal } from "../sources/UploadModal";
 import { DocumentViewer } from "../viewer/DocumentViewer";
-import { Notebook, Source, Citation } from "../../lib/types";
+import { Notebook, Source, Citation, TextHighlight, MediaSeek } from "../../lib/types";
 import { type BoundingBoxHighlight } from "../viewer/HighlightLayer";
 import { api } from "../../lib/api";
 
@@ -61,6 +61,8 @@ export function WorkspaceLayout({
 
   // Active highlights and page navigation for DocumentViewer
   const [activeHighlights, setActiveHighlights] = useState<BoundingBoxHighlight[]>([]);
+  const [activeTextHighlights, setActiveTextHighlights] = useState<TextHighlight[]>([]);
+  const [activeMediaSeek, setActiveMediaSeek] = useState<MediaSeek | null>(null);
   const [initialViewerPage, setInitialViewerPage] = useState<number>(1);
 
   // Chat state
@@ -222,6 +224,9 @@ export function WorkspaceLayout({
 
   const handleViewSource = (source: Source) => {
     setActiveSource(source);
+    setActiveHighlights([]);
+    setActiveTextHighlights([]);
+    setActiveMediaSeek(null);
     setRightTab("viewer");
     if (!rightOpen) setRightOpen(true);
   };
@@ -308,54 +313,107 @@ export function WorkspaceLayout({
 
   const handleCitationClick = (citation: Citation, markerNum: number) => {
     // 1. If citation points to a specific source, switch activeSource
-    if (citation.source_id) {
-      const targetSource = sources.find((s) => s.id === citation.source_id);
-      if (targetSource) {
-        setActiveSource(targetSource);
-      }
+    let targetSource = citation.source_id
+      ? sources.find((s) => s.id === citation.source_id)
+      : null;
+    if (!targetSource && activeSource) {
+      targetSource = activeSource;
+    }
+    if (targetSource) {
+      setActiveSource(targetSource);
     }
 
     // 2. Open viewer tab & expand right panel
     setRightTab("viewer");
     if (!rightOpen) setRightOpen(true);
 
-    // 3. Navigate to target page
-    const targetPage = citation.page || citation.locator?.page || 1;
-    setInitialViewerPage(targetPage);
+    const sourceType = targetSource?.type || citation.locator?.type || "pdf";
 
-    // 4. Set active bounding box highlights to pulse on the PDF canvas
-    const rawBboxes = citation.bboxes || citation.locator?.bboxes;
-    if (rawBboxes && Array.isArray(rawBboxes) && rawBboxes.length > 0) {
-      const highlights: BoundingBoxHighlight[] = rawBboxes.map((b: any, i: number) => {
-        let rect: [number, number, number, number];
-        if (Array.isArray(b) && b.length >= 4) {
-          rect = [b[0], b[1], b[2], b[3]];
-        } else if (b && typeof b === "object" && "x0" in b) {
-          rect = [b.x0, b.y0, b.x1, b.y1];
-        } else {
-          rect = [0.1, 0.1, 0.9, 0.2];
-        }
-        return {
-          id: `cite-${markerNum}-${i}`,
-          page: targetPage,
-          rect,
-          label: `[${markerNum}]`,
-          quote: citation.quote,
-          active: true,
-        };
+    // 3. Clear previous selections
+    setActiveHighlights([]);
+    setActiveTextHighlights([]);
+    setActiveMediaSeek(null);
+
+    // 4. Multi-format routing:
+    if (sourceType === "pdf") {
+      const targetPage = citation.page || citation.locator?.page || 1;
+      setInitialViewerPage(targetPage);
+
+      const rawBboxes = citation.bboxes || citation.locator?.bboxes;
+      if (rawBboxes && Array.isArray(rawBboxes) && rawBboxes.length > 0) {
+        const highlights: BoundingBoxHighlight[] = rawBboxes.map((b: any, i: number) => {
+          let rect: [number, number, number, number];
+          if (Array.isArray(b) && b.length >= 4) {
+            rect = [b[0], b[1], b[2], b[3]];
+          } else if (b && typeof b === "object" && "x0" in b) {
+            rect = [b.x0, b.y0, b.x1, b.y1];
+          } else {
+            rect = [0.1, 0.1, 0.9, 0.2];
+          }
+          return {
+            id: `cite-${markerNum}-${i}`,
+            page: targetPage,
+            rect,
+            label: `[${markerNum}]`,
+            quote: citation.quote,
+            active: true,
+          };
+        });
+        setActiveHighlights(highlights);
+      } else {
+        setActiveHighlights([
+          {
+            id: `cite-${markerNum}-general`,
+            page: targetPage,
+            rect: [0.05, 0.05, 0.95, 0.12],
+            label: `[${markerNum}]`,
+            quote: citation.quote,
+            active: true,
+          },
+        ]);
+      }
+    } else if (
+      sourceType === "docx" ||
+      sourceType === "url" ||
+      sourceType === "text" ||
+      sourceType === "pptx"
+    ) {
+      const charStart = citation.char_start ?? citation.locator?.char_start;
+      const charEnd = citation.char_end ?? citation.locator?.char_end;
+      if (typeof charStart === "number" && typeof charEnd === "number" && charEnd > charStart) {
+        setActiveTextHighlights([
+          {
+            id: `cite-${markerNum}-text`,
+            char_start: charStart,
+            char_end: charEnd,
+            quote: citation.quote,
+            label: `[${markerNum}]`,
+            active: true,
+          },
+        ]);
+      } else if (citation.quote) {
+        setActiveTextHighlights([
+          {
+            id: `cite-${markerNum}-quote`,
+            char_start: -1,
+            char_end: -1,
+            quote: citation.quote,
+            label: `[${markerNum}]`,
+            active: true,
+          },
+        ]);
+      }
+    } else if (sourceType === "youtube" || sourceType === "audio") {
+      const timeStart = citation.timestamp_start ?? citation.locator?.timestamp_start ?? 0;
+      const timeEnd = citation.timestamp_end ?? citation.locator?.timestamp_end;
+      setActiveMediaSeek({
+        id: `cite-${markerNum}-media`,
+        timestamp_start: timeStart,
+        timestamp_end: timeEnd,
+        label: `[${markerNum}]`,
+        quote: citation.quote,
+        autoPlay: true,
       });
-      setActiveHighlights(highlights);
-    } else {
-      setActiveHighlights([
-        {
-          id: `cite-${markerNum}-general`,
-          page: targetPage,
-          rect: [0.05, 0.05, 0.95, 0.12],
-          label: `[${markerNum}]`,
-          quote: citation.quote,
-          active: true,
-        },
-      ]);
     }
   };
 
@@ -748,6 +806,8 @@ export function WorkspaceLayout({
                     <DocumentViewer
                       source={activeSource}
                       highlights={activeHighlights}
+                      textHighlights={activeTextHighlights}
+                      mediaSeek={activeMediaSeek}
                       initialPage={initialViewerPage}
                     />
                   </div>
