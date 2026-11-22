@@ -123,6 +123,8 @@ def test_citation_verifier_sub_alignment() -> None:
     assert res.source_id == source_id
     assert res.page == 2
     assert res.bboxes == [{"x0": 0.15, "y0": 0.35, "x1": 0.85, "y1": 0.42}]
+    assert res.char_start == 71
+    assert res.char_end == 155
     assert res.normalized_bboxes() == [[0.15, 0.35, 0.85, 0.42]]
     assert "salinization" in (res.quote or "").lower()
 
@@ -132,12 +134,45 @@ def test_citation_verifier_sub_alignment() -> None:
     assert sse_data["marker"] == 1
     assert sse_data["page"] == 2
     assert sse_data["child_chunk_id"] == str(child2.id)
+    assert sse_data["char_start"] == 71
+    assert sse_data["char_end"] == 155
+    assert sse_data["locator"]["type"] == "pdf"
 
     # Test DB dict structure
     db_dict = res.to_db_dict()
     assert db_dict["verified"] is True
     assert db_dict["locator"]["page"] == 2
     assert db_dict["locator"]["type"] == "pdf"
+    assert db_dict["locator"]["char_start"] == 71
+
+
+def test_non_pdf_citation_locators_are_preserved() -> None:
+    text_result = CitationVerificationResult(
+        marker=1,
+        verified=True,
+        confidence=0.9,
+        char_start=120,
+        char_end=174,
+    )
+    audio_result = CitationVerificationResult(
+        marker=2,
+        verified=True,
+        confidence=0.9,
+        timestamp_start=82.5,
+        timestamp_end=96.0,
+    )
+
+    text_payload = text_result.to_sse_payload()
+    assert text_payload["char_start"] == 120
+    assert text_payload["char_end"] == 174
+    assert text_payload["locator"]["type"] == "text"
+    assert text_result.to_db_dict()["locator"]["char_start"] == 120
+
+    audio_payload = audio_result.to_sse_payload()
+    assert audio_payload["timestamp_start"] == 82.5
+    assert audio_payload["timestamp_end"] == 96.0
+    assert audio_payload["locator"]["type"] == "audio"
+    assert audio_result.to_db_dict()["locator"]["timestamp_start"] == 82.5
 
 
 def test_citation_verifier_low_support_and_out_of_bounds() -> None:

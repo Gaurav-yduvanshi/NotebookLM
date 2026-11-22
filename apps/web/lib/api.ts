@@ -11,6 +11,7 @@ import {
   DeleteResponse,
   Notebook,
   Source,
+  SourceContentResponse,
   SourceViewUrlResponse,
   UploadUrlRequest,
   UploadUrlResponse,
@@ -218,6 +219,10 @@ class ApiClient {
 
   async getSourceViewUrl(sourceId: string): Promise<SourceViewUrlResponse> {
     return this.request<SourceViewUrlResponse>(`/sources/${sourceId}/view-url`);
+  }
+
+  async getSourceContent(sourceId: string): Promise<SourceContentResponse> {
+    return this.request<SourceContentResponse>(`/sources/${sourceId}/content`);
   }
 
   getSourceEventsUrl(sourceId: string): string {

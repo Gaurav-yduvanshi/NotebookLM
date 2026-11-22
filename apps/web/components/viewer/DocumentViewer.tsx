@@ -2,10 +2,20 @@
 
 import React, { useState, useEffect } from "react";
 import dynamic from "next/dynamic";
-import { Source } from "../../lib/types";
+import { Source, TextHighlight, MediaSeek } from "../../lib/types";
 import { api } from "../../lib/api";
-import { Loader2, AlertCircle, FileText, ExternalLink, FileAudio, Volume2 } from "lucide-react";
+import {
+  Loader2,
+  AlertCircle,
+  FileText,
+  ExternalLink,
+  FileAudio,
+  Volume2,
+  Image as ImageIcon,
+} from "lucide-react";
 import type { BoundingBoxHighlight } from "./PdfCanvas";
+import { TextViewer } from "./TextViewer";
+import { MediaViewer } from "./MediaViewer";
 
 // Dynamically import PdfCanvas with SSR disabled to prevent server-side canvas/window errors
 const DynamicPdfCanvas = dynamic(
@@ -24,23 +34,28 @@ const DynamicPdfCanvas = dynamic(
 interface DocumentViewerProps {
   source: Source | null;
   highlights?: BoundingBoxHighlight[];
+  textHighlights?: TextHighlight[];
+  mediaSeek?: MediaSeek | null;
   initialPage?: number;
 }
 
 export function DocumentViewer({
   source,
   highlights = [],
+  textHighlights = [],
+  mediaSeek = null,
   initialPage = 1,
 }: DocumentViewerProps) {
   const [viewUrl, setViewUrl] = useState<string | null>(null);
   const [loadingUrl, setLoadingUrl] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Fetch viewUrl for PDF and Image sources that require presigned S3 URLs
   useEffect(() => {
     let isCancelled = false;
 
     async function fetchViewUrl() {
-      if (!source || (source.type !== "pdf" && source.type !== "audio")) {
+      if (!source || (source.type !== "pdf" && source.type !== "image")) {
         setViewUrl(null);
         setError(null);
         return;
@@ -85,9 +100,21 @@ export function DocumentViewer({
     );
   }
 
+  // Type badge color styling
+  const typeBadgeColors: Record<string, string> = {
+    pdf: "bg-red-500/10 text-red-400 border border-red-500/20",
+    docx: "bg-blue-500/10 text-blue-400 border border-blue-500/20",
+    pptx: "bg-orange-500/10 text-orange-400 border border-orange-500/20",
+    url: "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20",
+    youtube: "bg-red-500/10 text-red-400 border border-red-500/20",
+    audio: "bg-purple-500/10 text-purple-400 border border-purple-500/20",
+    text: "bg-slate-500/10 text-slate-400 border border-slate-500/20",
+    image: "bg-teal-500/10 text-teal-400 border border-teal-500/20",
+  };
+
   return (
     <div className="h-full flex flex-col">
-      {/* ── Document Header ─────────────────────────────────────────────────── */}
+      {/* ── Unified Document Header ─────────────────────────────────────────── */}
       <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/[0.08] flex-shrink-0">
         <div className="min-w-0 flex-1 pr-2">
           <span
@@ -100,14 +127,19 @@ export function DocumentViewer({
             Status: <span className="text-emerald-400 capitalize">{source.status}</span>
           </span>
         </div>
-        <span className="text-[10px] uppercase font-semibold text-slate-400 bg-white/[0.06] px-2 py-0.5 rounded">
+        <span
+          className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded font-mono ${
+            typeBadgeColors[source.type] || "bg-white/[0.06] text-slate-400"
+          }`}
+        >
           {source.type}
         </span>
       </div>
 
-      {/* ── Document Viewer Content ─────────────────────────────────────────── */}
+      {/* ── Multi-Format Viewer Body ─────────────────────────────────────────── */}
       <div className="flex-1 min-h-0 overflow-hidden">
-        {source.type === "pdf" ? (
+        {/* PDF Viewer */}
+        {source.type === "pdf" && (
           loadingUrl ? (
             <div className="h-full flex flex-col items-center justify-center space-y-2 text-slate-400">
               <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
@@ -126,65 +158,58 @@ export function DocumentViewer({
               initialPage={initialPage}
             />
           )
-        ) : source.type === "audio" ? (
+        )}
+
+        {/* Text / DOCX / URL / PPTX Viewer with Character-Span Highlighting */}
+        {(source.type === "docx" ||
+          source.type === "url" ||
+          source.type === "text" ||
+          source.type === "pptx") && (
+          <TextViewer
+            source={source}
+            highlights={textHighlights}
+          />
+        )}
+
+        {/* YouTube & Audio Player with Timestamp Seeking */}
+        {(source.type === "youtube" || source.type === "audio") && (
+          <MediaViewer
+            source={source}
+            seek={mediaSeek}
+          />
+        )}
+
+        {/* Image Viewer */}
+        {source.type === "image" && (
           loadingUrl ? (
             <div className="h-full flex flex-col items-center justify-center space-y-2 text-slate-400">
-              <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
-              <span className="text-xs">Preparing audio stream...</span>
+              <Loader2 className="w-6 h-6 animate-spin text-teal-400" />
+              <span className="text-xs">Loading image...</span>
             </div>
           ) : error ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
               <AlertCircle className="w-8 h-8 text-rose-400 mb-2 opacity-80" />
-              <p className="text-xs font-semibold text-rose-300">Unable to load audio</p>
+              <p className="text-xs font-semibold text-rose-300">Unable to load image</p>
               <p className="text-[11px] text-slate-500 mt-1">{error}</p>
             </div>
           ) : (
-            <div className="h-full flex flex-col justify-center items-center p-6 max-w-md mx-auto text-center space-y-6">
-              <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-purple-500/20 to-indigo-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400 shadow-xl shadow-purple-500/5">
-                <FileAudio className="w-10 h-10" />
-              </div>
-
-              <div>
-                <h3 className="text-sm font-semibold text-slate-100 truncate max-w-xs">{source.title}</h3>
-                <p className="text-[11px] text-slate-400 mt-1 flex items-center justify-center space-x-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  <span>Transcribed with faster-whisper</span>
-                </p>
-              </div>
-
-              {viewUrl && (
-                <div className="w-full bg-black/40 border border-white/[0.1] rounded-xl p-3 shadow-lg">
-                  <audio
-                    controls
-                    src={viewUrl}
-                    className="w-full h-10 rounded focus:outline-none"
-                  />
+            <div className="h-full flex items-center justify-center p-4 bg-[#090a0f]/90 overflow-auto">
+              {viewUrl ? (
+                <img
+                  src={viewUrl}
+                  alt={source.title}
+                  className="max-h-full max-w-full object-contain rounded-lg shadow-2xl border border-white/[0.08]"
+                />
+              ) : (
+                <div className="text-center p-6 text-slate-500">
+                  <ImageIcon className="w-12 h-12 text-slate-600 mx-auto mb-2 opacity-40" />
+                  <p className="text-xs font-medium text-slate-400">No image URL available</p>
                 </div>
               )}
-
-              <div className="p-3 bg-purple-500/5 border border-purple-500/15 rounded-xl text-left w-full space-y-1">
-                <div className="flex items-center space-x-1.5 text-xs font-medium text-purple-300">
-                  <Volume2 className="w-3.5 h-3.5 text-purple-400" />
-                  <span>Interactive Audio Grounding</span>
-                </div>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  When asking questions in Chat, generated responses include second-level citations like <code className="bg-black/30 px-1 py-0.5 rounded text-purple-300">[01:42]</code> that link to exact timestamps in this recording.
-                </p>
-              </div>
             </div>
           )
-        ) : (
-          /* Fallback non-PDF card (Week 3 multi-format viewer) */
-          <div className="h-full rounded-xl bg-black/30 border border-white/[0.06] p-6 flex flex-col items-center justify-center text-center">
-            <FileText className="w-10 h-10 text-slate-600 mb-3 opacity-60" />
-            <p className="text-xs font-medium text-slate-300">{source.title}</p>
-            <p className="text-[11px] text-slate-500 mt-1 max-w-[220px]">
-              Type: {source.type.toUpperCase()} &bull; Specialized viewer for this format arrives in Week 3.
-            </p>
-          </div>
         )}
       </div>
     </div>
   );
 }
-

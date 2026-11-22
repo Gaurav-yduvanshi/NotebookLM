@@ -23,12 +23,14 @@ from app.models.schemas import (
     ConfirmUploadRequest,
     ConfirmUploadResponse,
     DeleteResponse,
+    SourceContentResponse,
     SourceOut,
     SourceViewUrlResponse,
 )
 from app.services.source_service import (
     confirm_source_upload,
     delete_user_source,
+    get_source_content,
     get_source_view_url,
     get_user_source,
 )
@@ -95,6 +97,19 @@ async def get_view_url(
     db: AsyncSession = Depends(get_db),
 ) -> SourceViewUrlResponse:
     return await get_source_view_url(db=db, source_id=id, user_id=current_user.id)
+
+
+@router.get(
+    "/{id}/content",
+    response_model=SourceContentResponse,
+    summary="Get canonical reconstructed text content and metadata of a source",
+)
+async def get_content(
+    id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SourceContentResponse:
+    return await get_source_content(db=db, source_id=id, user_id=current_user.id)
 
 
 @router.get(

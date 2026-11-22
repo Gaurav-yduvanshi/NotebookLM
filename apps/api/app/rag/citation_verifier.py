@@ -71,8 +71,34 @@ class CitationVerificationResult:
     source_id: uuid.UUID | None = None
     page: int | None = None
     bboxes: list[dict[str, Any]] | None = None
+    char_start: int | None = None
+    char_end: int | None = None
+    timestamp_start: float | None = None
+    timestamp_end: float | None = None
     quote: str | None = None
     reason: str | None = None
+
+    def locator_type(self) -> str:
+        """Infer the viewer locator family from the available child coordinates."""
+        if self.page is not None or self.bboxes:
+            return "pdf"
+        if self.timestamp_start is not None or self.timestamp_end is not None:
+            return "audio"
+        if self.char_start is not None or self.char_end is not None:
+            return "text"
+        return "pdf"
+
+    def locator_payload(self) -> dict[str, Any]:
+        """Return all available coordinates in the shared citation locator shape."""
+        return {
+            "type": self.locator_type(),
+            "page": self.page,
+            "bboxes": self.normalized_bboxes(),
+            "char_start": self.char_start,
+            "char_end": self.char_end,
+            "timestamp_start": self.timestamp_start,
+            "timestamp_end": self.timestamp_end,
+        }
 
     def to_sse_payload(self) -> dict[str, Any]:
         """Format payload for the 'citation_verify' SSE event."""
@@ -88,6 +114,11 @@ class CitationVerificationResult:
                 "source_id": str(self.source_id) if self.source_id else None,
                 "page": self.page,
                 "bboxes": self.normalized_bboxes(),
+                "char_start": self.char_start,
+                "char_end": self.char_end,
+                "timestamp_start": self.timestamp_start,
+                "timestamp_end": self.timestamp_end,
+                "locator": self.locator_payload(),
                 "quote": self.quote,
             })
         else:
@@ -108,11 +139,6 @@ class CitationVerificationResult:
 
     def to_db_dict(self) -> dict[str, Any]:
         """Format dictionary for persistence in PostgreSQL messages.citations."""
-        locator: dict[str, Any] = {
-            "type": "pdf",
-            "page": self.page,
-            "bboxes": self.normalized_bboxes(),
-        }
         return {
             "marker": self.marker,
             "verified": self.verified,
@@ -120,7 +146,11 @@ class CitationVerificationResult:
             "parent_chunk_id": str(self.parent_chunk_id) if self.parent_chunk_id else None,
             "child_chunk_id": str(self.child_chunk_id) if self.child_chunk_id else None,
             "source_id": str(self.source_id) if self.source_id else None,
-            "locator": locator if self.verified else None,
+            "char_start": self.char_start if self.verified else None,
+            "char_end": self.char_end if self.verified else None,
+            "timestamp_start": self.timestamp_start if self.verified else None,
+            "timestamp_end": self.timestamp_end if self.verified else None,
+            "locator": self.locator_payload() if self.verified else None,
             "quote": self.quote,
         }
 
@@ -336,6 +366,10 @@ class CitationVerifier:
                         source_id=best_child.source_id,
                         page=best_child.page_number,
                         bboxes=best_child.bboxes or [],
+                        char_start=best_child.char_start,
+                        char_end=best_child.char_end,
+                        timestamp_start=best_child.timestamp_start,
+                        timestamp_end=best_child.timestamp_end,
                         quote=best_child.text[:280],
                     )
                 )
