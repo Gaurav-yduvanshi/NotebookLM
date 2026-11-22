@@ -67,9 +67,12 @@ export function MediaViewer({
   const [duration, setDuration] = useState<number>(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
   const [isMuted, setIsMuted] = useState<boolean>(false);
+  const pendingAudioSeekRef = useRef<{ timestamp: number; autoPlay: boolean } | null>(null);
 
   // YouTube current start offset in seconds
   const [ytStartSeconds, setYtStartSeconds] = useState<number>(0);
+  const [ytAutoPlay, setYtAutoPlay] = useState<boolean>(false);
+  const [ytSeekVersion, setYtSeekVersion] = useState<number>(0);
   const ytVideoId = useMemo(() => {
     const metaUrl = (source.meta?.url as string) || (source.meta?.video_id as string);
     return extractYouTubeId(metaUrl) || extractYouTubeId(source.title);
@@ -113,20 +116,38 @@ export function MediaViewer({
 
   // Handle citation seek props
   useEffect(() => {
-    if (!seek || typeof seek.timestamp_start !== "number") return;
+    if (!seek || typeof seek.timestamp_start !== "number") {
+      pendingAudioSeekRef.current = null;
+      setYtAutoPlay(false);
+      return;
+    }
 
     const startSec = Math.max(0, seek.timestamp_start);
 
     if (isYouTube) {
       setYtStartSeconds(Math.floor(startSec));
-    } else if (audioRef.current) {
-      audioRef.current.currentTime = startSec;
-      audioRef.current
-        .play()
-        .then(() => setIsPlaying(true))
-        .catch(() => {});
+      setYtAutoPlay(seek.autoPlay !== false);
+      setYtSeekVersion((version) => version + 1);
+      return;
     }
-  }, [seek, isYouTube]);
+
+    if (loading || !viewUrl) return;
+
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const autoPlay = seek.autoPlay !== false;
+    if (audio.readyState < HTMLMediaElement.HAVE_METADATA) {
+      pendingAudioSeekRef.current = { timestamp: startSec, autoPlay };
+      return;
+    }
+
+    pendingAudioSeekRef.current = null;
+    audio.currentTime = startSec;
+    if (autoPlay) {
+      audio.play().then(() => setIsPlaying(true)).catch(() => {});
+    }
+  }, [seek, isYouTube, loading, viewUrl]);
 
   // Audio event listeners
   const onTimeUpdate = () => {
@@ -138,6 +159,14 @@ export function MediaViewer({
   const onLoadedMetadata = () => {
     if (audioRef.current) {
       setDuration(audioRef.current.duration || 0);
+      const pendingSeek = pendingAudioSeekRef.current;
+      if (pendingSeek) {
+        audioRef.current.currentTime = pendingSeek.timestamp;
+        pendingAudioSeekRef.current = null;
+        if (pendingSeek.autoPlay) {
+          audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+        }
+      }
     }
   };
 
@@ -245,8 +274,8 @@ export function MediaViewer({
           ytVideoId ? (
             <div className="w-full max-w-2xl aspect-video rounded-xl overflow-hidden shadow-2xl border border-white/[0.1] bg-black">
               <iframe
-                key={`${ytVideoId}-${ytStartSeconds}`}
-                src={`https://www.youtube-nocookie.com/embed/${ytVideoId}?start=${ytStartSeconds}&autoplay=1&rel=0`}
+                key={`${ytVideoId}-${ytStartSeconds}-${ytSeekVersion}`}
+                src={`https://www.youtube-nocookie.com/embed/${ytVideoId}?start=${ytStartSeconds}&autoplay=${ytAutoPlay ? 1 : 0}&rel=0`}
                 title={source.title}
                 className="w-full h-full border-0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
