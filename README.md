@@ -96,7 +96,7 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | | **Day 12** | `python-pptx` parser (slide locators) & hardened `trafilatura` web ingestion with socket SSRF | ✅ Complete |
 | | **Day 13** | YouTube transcripts & `faster-whisper` audio transcription with timestamp locators | ✅ Complete |
 | | **Day 14** | `ingest_ocr_gpu` worker queue with PaddleOCR/Tesseract low-density fallback | ✅ Complete |
-| | **Day 15** | Multi-format frontend viewer supporting character-span text highlighting and media seeking | ✅ Complete |
+| | **Day 15** | Multi-format frontend viewer supporting character-span text highlighting and media seeking, with citation locator propagation | ✅ Complete |
 | **Week 4** | **Days 16–20** | Studio artifacts (Summary, FAQ, Study Guide, Timeline) & Two-Host Podcast Engine | ⏳ Upcoming |
 | **Week 5** | **Days 21–25** | 100+ QA evaluation harness, token-bucket rate limiter, OpenTelemetry, container hardening | ⏳ Upcoming |
 
@@ -153,15 +153,17 @@ User clicks citation badge [n] in Chat
                  │
                  └── If type in {"youtube", "audio"}:
                        Passes {timestamp_start, timestamp_end, quote} to MediaViewer
-                       -> Seeks audio / YouTube to exact timestamp & begins playback
+                       -> Seeks audio / YouTube to exact timestamp; citation clicks start playback
 ```
 
 ### Key Components
 
 1. **`DocumentViewer.tsx`**: Central smart router dynamically rendering `PdfCanvas`, `TextViewer`, `MediaViewer`, or image preview depending on source MIME type.
 2. **`TextViewer.tsx`**: Renders canonical document text with character-span highlighting (`<mark>` segments), active pulse animation, word/reading-time statistics, font-size adjustment, and clipboard copy.
-3. **`MediaViewer.tsx`**: Features responsive YouTube embed with auto-seeking (`start={seconds}`), full HTML5 audio player with interactive scrubber, volume control, variable speeds (1x, 1.25x, 1.5x, 2x), and an active evidence citation quote card.
+3. **`MediaViewer.tsx`**: Features responsive YouTube embed with citation-triggered seeking (`start={seconds}`), full HTML5 audio player with interactive scrubber, volume control, variable speeds (1x, 1.25x, 1.5x, 2x), and an active evidence citation quote card. Audio citation seeks wait for media metadata before setting `currentTime`; opening a source does not autoplay it.
 4. **`WorkspaceLayout.tsx`**: Integrated 3-panel layout coordinating chat messages, interactive citation click handlers, source selection grounding, and viewer synchronization.
+
+Verified citations retain the selected child chunk's page/bounding boxes, character offsets, and media timestamps in both chat SSE events and persisted message locators. Ingestion parsers and the chunker remain the source of truth for these coordinates; the frontend consumes stored locators rather than deriving offsets from displayed text.
 
 ---
 
@@ -211,9 +213,9 @@ curl -f http://localhost:8000/health/ready
 
 ## Running the Automated Test Suite
 
-The project includes **239 comprehensive automated tests** across the API Gateway and Worker fleets.
+The project includes **240 automated API and worker tests**, including coverage for text/audio citation locator propagation.
 
-### 1. Run Complete Test Suite (239 tests)
+### 1. Run Complete Test Suite (240 tests)
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest apps/api/tests worker/tests -v
