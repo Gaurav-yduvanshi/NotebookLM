@@ -419,7 +419,15 @@ def test_finalize_source_ingestion_execution() -> None:
         finalize_source_ingestion([5, 5], source_id)
 
         mock_redis.delete.assert_called_once_with(f"scratch:{source_id}:batch:0")
-        mock_pub.assert_called_once_with(
+        assert mock_pub.call_count == 2
+        mock_pub.assert_any_call(
+            source_id,
+            "source.progress",
+            status="summarizing",
+            processed_units=10,
+            total_units=10,
+        )
+        mock_pub.assert_any_call(
             source_id,
             "source.ready",
             status="ready",
