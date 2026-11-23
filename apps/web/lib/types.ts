@@ -97,12 +97,15 @@ export interface DeleteResponse {
   success: boolean;
 }
 
+export type MessageStatus = "pending" | "streaming" | "completed" | "error";
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   created_at?: string;
   citations?: Citation[];
+  status?: MessageStatus;
 }
 
 export interface CitationLocator {
