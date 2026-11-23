@@ -4,6 +4,10 @@ const config: Config = {
   content: [
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
+    "./node_modules/streamdown/dist/*.js",
+    "./node_modules/@streamdown/code/dist/*.js",
+    "./node_modules/@streamdown/math/dist/*.js",
+    "./node_modules/@streamdown/cjk/dist/*.js",
   ],
   theme: {
     extend: {
