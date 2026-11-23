@@ -10,9 +10,9 @@
 [![pgvector](https://img.shields.io/badge/pgvector-0.8-blue)](https://github.com/pgvector/pgvector)
 [![Celery 5](https://img.shields.io/badge/Celery-5.4-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
 [![Redis 7](https://img.shields.io/badge/Redis-7.2-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![Tests](https://img.shields.io/badge/Tests-239%20Passed-brightgreen)](file:///home/gaurav/ml-workspace/NotebookLM/README.md)
+[![Tests](https://img.shields.io/badge/Tests-256%20Passed-brightgreen)](file:///home/gaurav/ml-workspace/NotebookLM/README.md)
 
-A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, two-stage Celery chord orchestration, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, sentence-level streaming citation verification, a reactive multi-format viewer supporting character-span text highlighting and second-level media playback seeking, and a two-host podcast studio.
+A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, two-stage Celery chord orchestration, precomputed ~400-token `map_summary` generation for Studio Map-Reduce artifact synthesis, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, sentence-level streaming citation verification, a reactive multi-format viewer supporting character-span text highlighting and second-level media playback seeking, and a two-host podcast studio.
 
 ---
 
@@ -47,6 +47,7 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
                  │   - Trafilatura Web / SSRF  - Cross-Encoders     │
                  │   - YouTube Captions API                         │
                  │   - Two-Stage Chords                             │
+                 │   - Precomputed map_summary                      │
                  └───────────────┬──────────────────┬───────────────┘
                                  │                  │
                  Relational Data │                  │ Dense Embeddings
@@ -56,6 +57,7 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
                  │              ParadeDB PostgreSQL 16              │
                  │  - ParadeDB pg_search (BM25 + ICU Tokenizer)     │
                  │  - pgvector 0.8 (Iterative HNSW Indexing)        │
+                 │  - Precomputed map_summary JSONB on sources      │
                  │  - Strict Tenant Boundary Enforcement            │
                  └──────────────────────────────────────────────────┘
 ```
@@ -67,6 +69,7 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | Layer | Technology | Purpose |
 |---|---|---|
 | **Frontend** | Next.js 15, Tailwind CSS, Lucide Icons | 3-panel workspace shell, multi-format viewer, studio panel, citation highlights |
+| **Streaming Renderer** | Streamdown 2.8, Shiki, KaTeX | Zero layout shift streaming chat, code highlighting, LaTeX math, non-mutating AST citation badges |
 | **API Gateway** | FastAPI, Uvicorn, Pydantic v2 | High-throughput async REST API, SSE streaming, authentication, SSRF guardrail |
 | **Relational & Search Engine** | ParadeDB PostgreSQL 16 | ACID transactions, native BM25 full-text search with boolean filter pushdown |
 | **Vector Engine** | `pgvector` 0.8 | 1024-dimensional dense vector embeddings with relaxed-order HNSW scan |
@@ -75,6 +78,7 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | **Security & Auth** | Argon2id, JWT, Socket SSRF Transport | Cryptographic password hashing, tenant isolation, DNS-pinned SSRF defense |
 | **Document Parsers** | PyMuPDF, pdfplumber, python-docx, python-pptx, trafilatura | Document normalization into visual bboxes, slide indices, and character spans |
 | **Media & Audio Transcription** | `youtube-transcript-api`, `faster-whisper` (CTranslate2 INT8), OpenAI Whisper API | Automatic caption extraction, speech-to-text, and second-level timestamp locators |
+| **Map-Reduce Summarizer** | `SourceSummarizer`, `LLMGateway` (NVIDIA/OpenAI/Ollama) | Precomputed 400-token structured summaries on source finalization for sub-second Studio synthesis |
 | **Embedding & Reranker** | BAAI/bge-m3, BAAI/bge-reranker-v2-m3 | Multilingual dense representation and cross-encoder relevance scoring |
 | **Multi-Format Viewer** | react-pdf, Dynamic Multi-Format Router | Normalized visual bboxes, character-span highlights, and auto-seek media playback |
 | **Audio Overview** | FFmpeg, asyncio.Semaphore | Two-host dialogue synthesis, -16 LUFS audio normalization |
@@ -90,7 +94,7 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | | **Day 3** | Notebook CRUD, direct S3 presigned upload/confirm, 3-panel workspace shell | ✅ Complete |
 | | **Day 4** | Rotation-safe PyMuPDF parser, Markdown table extractor, structure chunker | ✅ Complete |
 | | **Day 5** | Contextualized embedding batcher, two-stage Celery chord, Redis SSE bridge | ✅ Complete |
-| **Week 2** | **Day 6** | Provider-agnostic `LLMGateway` (OpenAI, Cohere, Ollama) with cost tracking | ✅ Complete |
+| **Week 2** | **Day 6** | Provider-agnostic `LLMGateway` (OpenAI, Cohere, Ollama, NVIDIA) with cost tracking | ✅ Complete |
 | | **Day 7** | Iterative HNSW vector search, ParadeDB BM25 query, Reciprocal Rank Fusion ($k=60$) | ✅ Complete |
 | | **Day 8** | Cross-encoder reranking (`bge-reranker-v2-m3`), parent context preloading, XML builder | ✅ Complete |
 | | **Day 9** | Streaming `POST /notebooks/{id}/chat` SSE with pre-allocated message IDs | ✅ Complete |
@@ -99,10 +103,58 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | | **Day 12** | `python-pptx` parser (slide locators) & hardened `trafilatura` web ingestion with socket SSRF | ✅ Complete |
 | | **Day 13** | YouTube transcripts & `faster-whisper` audio transcription with timestamp locators | ✅ Complete |
 | | **Day 14** | `ingest_ocr_gpu` worker queue with PaddleOCR/Tesseract low-density fallback | ✅ Complete |
-| | **Day 15** | Multi-format frontend viewer supporting character-span text highlighting and media seeking, with citation locator propagation | ✅ Complete |
+| | **Day 15** | Multi-format frontend viewer supporting character-span text highlighting and media seeking | ✅ Complete |
 | | **Streamdown Chat** | Streamdown 2.8 integration, Shiki syntax highlighting, KaTeX math, non-mutating citation AST, 3-state citation badges | ✅ Complete |
-| **Week 4** | **Days 16–20** | Studio artifacts (Summary, FAQ, Study Guide, Timeline) & Two-Host Podcast Engine | ⏳ Upcoming |
+| **Week 4** | **Day 16** | Per-source `map_summary` generation in chord finalizer & 400-token PostgreSQL JSONB storage | ✅ Complete |
+| | **Days 17–20** | Studio reducers (Summary, FAQ, Study Guide, Timeline) & Two-Host Podcast Engine | ⏳ Upcoming |
 | **Week 5** | **Days 21–25** | 100+ QA evaluation harness, token-bucket rate limiter, OpenTelemetry, container hardening | ⏳ Upcoming |
+
+---
+
+## Precomputed Map Summary Architecture (Day 16)
+
+Generating Studio artifacts across multi-source notebooks without precomputed summaries requires loading tens of thousands of raw chunk tokens for every prompt. NotebookLM solves this with a **Cached Map-Reduce Architecture**:
+
+```
+Stage 2 Chord Embedding Complete (All Batches Done)
+                         │
+                         ▼
+             finalize_source_ingestion
+  1. DB status -> 'summarizing'
+  2. Redis Stream event 'source.progress' (status='summarizing')
+                         │
+                         ▼
+  3. Fetch parent_chunks from PostgreSQL
+  4. build_bounded_document_excerpt (Max 8,000 tokens)
+     - 40% Lead Budget (Intro, Abstract, Methodology)
+     - 35% Middle Budget (Distributed Body Sections)
+     - 25% Tail Budget (Conclusions, Recommendations)
+                         │
+                         ▼
+  5. SourceSummarizer (LLMGateway @ temperature=0.2)
+     - Enforces strict 400-token JSON schema
+     - Automatic Markdown code-fence stripping
+     - Resilient extractive fallback on LLM failure/timeout
+                         │
+                         ▼
+  6. PostgreSQL Persistence
+     - UPDATE sources SET map_summary = :jsonb, status = 'ready'
+     - Increment notebooks.notebook_version
+                         │
+                         ▼
+  7. Redis Scratch Cleanup & 'source.ready' Event
+```
+
+### Structured Schema (`MapSummary`)
+Stored directly in `sources.map_summary` (`JSONB`):
+- `title`: Document or source title
+- `thesis`: 1–2 sentence central premise (~30–50 tokens)
+- `themes`: 3–6 major thematic topics or section categories
+- `entities`: 5–12 key systems, technologies, methods, or organizations
+- `key_points`: 4–8 dense bullet points capturing core factual takeaways
+- `summary`: Dense executive overview targeting approximately 400 tokens
+- `token_count`: Tiktoken `cl100k_base` verified token count of the summary
+- `total_chunks`: Total chunks indexed for the source
 
 ---
 
@@ -134,40 +186,19 @@ class Block:
 
 ---
 
-## Multi-Format Frontend Viewer (Day 15 Architecture)
+## Streamdown AI Chat Streaming Architecture
 
-The Day 15 frontend viewer provides deep, interactive citation inspection for every supported source format:
+The assistant chat workspace uses **[Streamdown](https://streamdown.ai/)** as its streaming Markdown renderer, eliminating layout shifts and unterminated syntax breakages while streaming tokens:
 
-```
-User clicks citation badge [n] in Chat
-                 │
-                 ▼
-     WorkspaceLayout.tsx
-  - Resolves target Source by citation.source_id
-  - Activates right panel "Source Viewer" tab
-                 │
-                 ├── If type == "pdf":
-                 │     Passes normalized bounding boxes & page to PdfCanvas
-                 │     -> Highlights pulsing bounding box on PDF page
-                 │
-                 ├── If type in {"docx", "url", "text", "pptx"}:
-                 │     Calls GET /sources/{id}/content
-                 │     Passes {char_start, char_end, quote} to TextViewer
-                 │     -> Highlights text span with glowing ring & auto-scrolls
-                 │
-                 └── If type in {"youtube", "audio"}:
-                       Passes {timestamp_start, timestamp_end, quote} to MediaViewer
-                       -> Seeks audio / YouTube to exact timestamp; citation clicks start playback
-```
-
-### Key Components
-
-1. **`DocumentViewer.tsx`**: Central smart router dynamically rendering `PdfCanvas`, `TextViewer`, `MediaViewer`, or image preview depending on source MIME type.
-2. **`TextViewer.tsx`**: Renders canonical document text with character-span highlighting (`<mark>` segments), active pulse animation, word/reading-time statistics, font-size adjustment, and clipboard copy.
-3. **`MediaViewer.tsx`**: Features responsive YouTube embed with citation-triggered seeking (`start={seconds}`), full HTML5 audio player with interactive scrubber, volume control, variable speeds (1x, 1.25x, 1.5x, 2x), and an active evidence citation quote card. Audio citation seeks wait for media metadata before setting `currentTime`; opening a source does not autoplay it.
-4. **`WorkspaceLayout.tsx`**: Integrated 3-panel layout coordinating chat messages, interactive citation click handlers, source selection grounding, and viewer synchronization.
-
-Verified citations retain the selected child chunk's page/bounding boxes, character offsets, and media timestamps in both chat SSE events and persisted message locators. Ingestion parsers and the chunker remain the source of truth for these coordinates; the frontend consumes stored locators rather than deriving offsets from displayed text.
+1. **String-Level Incomplete Repair (`remend`)**: Operates on raw text chunks before AST parsing, auto-closing unclosed bold markers (`**`), code fences (```` ``` ````), tables, and lists.
+2. **Non-Mutating AST Citation Plugin (`remarkCitations.ts`)**: Traverses the Markdown AST recursively to detect sentence-level citations (`[N]`) exclusively in standard prose nodes (paragraphs, lists, blockquotes, bold/italics), leaving code blocks, inline code, math, and links untouched.
+3. **Three-State Citation Lifecycle (`CitationBadge.tsx`)**:
+   - `pending`: Rendered in text before verification metadata arrives; displays neutral pulsing badge, disabled from click navigation to prevent invalid viewer state.
+   - `verified`: Grounded evidence verified; renders blue badge with evidence quote and page number in hover tooltip, deep-linking on click.
+   - `unverified`: Low empirical support; renders amber badge with warning reason on hover.
+4. **Shiki Code Highlighting (`@streamdown/code`)**: Syntax-highlighted code blocks with line numbers, header tags, and copy/download controls.
+5. **KaTeX Math Engine (`@streamdown/math`)**: Configured with `createMathPlugin({ singleDollarTextMath: true })` for inline `$E = mc^2$` and display math `$$\int_0^\infty e^{-x} dx$$`.
+6. **Zero Animation Overhead Post-Stream**: Uses `data-sd-animate` during active token streaming, removing all animation wrappers once streaming finishes.
 
 ---
 
@@ -217,15 +248,34 @@ curl -f http://localhost:8000/health/ready
 
 ## Running the Automated Test Suite
 
-The project includes **240 automated API and worker tests**, including coverage for text/audio citation locator propagation.
+The project includes **256 comprehensive automated tests** across the API Gateway, Worker Ingestion Fleets, and Web Frontend.
 
-### 1. Run Complete Test Suite (240 tests)
+### 1. Run Complete Backend Test Suite (246 tests)
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest apps/api/tests worker/tests -v
 ```
 
-### 2. Run API Gateway Tests (157 tests)
+### 2. Run Worker Ingestion Tests (88 tests)
+```bash
+cd notebook-clone
+FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests -v
+```
+Tests verify:
+- Per-source `map_summary` generation, bounded excerpts, malformed rejection, and fallback (`test_summarizer.py`)
+- Two-stage chord orchestration, `summarizing` status progression, and scratch key cleanup (`test_ingestion_chord.py`)
+- YouTube transcript fetching, snippet aggregation, and fallback (`test_youtube_parser.py`)
+- Audio transcription via `faster-whisper` and OpenAI Whisper API fallback (`test_audio_parser.py`)
+- Second-level timestamp propagation in structure-aware chunker (`test_chunker.py`)
+- Rotation-safe PDF parsing and table extraction (`test_pdf_parser.py`, `test_table_extractor.py`)
+- DOCX sequential body traversal and character spans (`test_docx_parser.py`)
+- PPTX visual order, slide locators, GFM tables, and speaker notes (`test_pptx_parser.py`)
+- Trafilatura web parsing, metadata extraction, and SSRF blocking (`test_url_parser.py`)
+- PaddleOCR and Tesseract fallback page OCR (`test_ocr_tasks.py`)
+- Embedding batcher, cache hits, and deterministic vectors (`test_embedder.py`)
+- Redis Streams progress events (`test_events.py`)
+
+### 3. Run API Gateway Tests (158 tests)
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest apps/api/tests -v
@@ -238,25 +288,14 @@ Tests verify:
 - Hybrid RAG retrieval (HNSW + BM25 + RRF) and cross-encoder reranking (`test_retrieval.py`, `test_reranker.py`)
 - Streaming SSE chat, XML-delimited prompts, and citation verification (`test_chat_sse.py`, `test_citation_verifier.py`)
 
-### 3. Run Worker Ingestion Tests (82 tests)
+### 4. Run Frontend Web Tests (10 tests)
 ```bash
-cd notebook-clone
-FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests -v
+cd notebook-clone/apps/web
+npm test
 ```
-Tests verify:
-- YouTube transcript fetching, snippet aggregation, and fallback (`test_youtube_parser.py`)
-- Audio transcription via `faster-whisper` and OpenAI Whisper API fallback (`test_audio_parser.py`)
-- Second-level timestamp propagation in structure-aware chunker (`test_chunker.py`)
-- Rotation-safe PDF parsing and table extraction (`test_pdf_parser.py`, `test_table_extractor.py`)
-- DOCX sequential body traversal and character spans (`test_docx_parser.py`)
-- PPTX visual order, slide locators, GFM tables, and speaker notes (`test_pptx_parser.py`)
-- Trafilatura web parsing, metadata extraction, and SSRF blocking (`test_url_parser.py`)
-- PaddleOCR and Tesseract fallback page OCR (`test_ocr_tasks.py`)
-- Resumable two-stage Celery chord execution and Redis scratch keys (`test_ingestion_chord.py`)
-- Embedding batcher, cache hits, and deterministic vectors (`test_embedder.py`)
-- Redis Streams progress events (`test_events.py`)
+Verifies Streamdown citation AST plugin, Shiki syntax highlighting, KaTeX math rendering, and 3-state citation badge lifecycle.
 
-### 4. Build Frontend Web Application
+### 5. Build Frontend Web Application
 ```bash
 cd notebook-clone/apps/web
 npm run build
@@ -278,30 +317,14 @@ Verifies Next.js 15 App Router compilation, static page generation, and strict T
 | `DELETE` | `/notebooks/{id}` | Delete notebook and cascade related sources/chunks | Bearer |
 | `POST` | `/notebooks/{id}/sources/upload-url` | Generate presigned AWS SigV4 PUT upload URL | Bearer |
 | `POST` | `/sources/{id}/confirm` | Confirm upload/URL, validate SSRF, and dispatch Celery chord | Bearer |
-| `GET` | `/notebooks/{id}/sources` | List all sources with processing units and status badges | Bearer |
-| `GET` | `/sources/{id}` | Get processing progress and unit counters | Bearer |
+| `GET` | `/notebooks/{id}/sources` | List all sources with processing units, status badges, and map_summary | Bearer |
+| `GET` | `/sources/{id}` | Get processing progress, unit counters, and map_summary | Bearer |
 | `DELETE` | `/sources/{id}` | Remove source, delete S3 object, cascade chunks | Bearer |
 | `GET` | `/sources/{id}/events` | Resumable Redis Stream SSE progress stream (`Last-Event-ID`) | Bearer |
 | `GET` | `/sources/{id}/view-url` | Generate short-lived presigned GET URL for source viewing | Bearer |
 | `GET` | `/sources/{id}/content` | Retrieve canonical reconstructed text content & metadata | Bearer |
 | `POST` | `/notebooks/{id}/chat` | SSE streaming chat with citations and grounding verification | Bearer |
 | `GET` | `/notebooks/{id}/messages` | Retrieve conversation history and persisted citation state | Bearer |
-
----
-
-## Streamdown AI Chat Streaming Architecture
-
-The assistant chat workspace uses **[Streamdown](https://streamdown.ai/)** as its streaming Markdown renderer, eliminating layout shifts and unterminated syntax breakages while streaming tokens:
-
-1. **String-Level Incomplete Repair (`remend`)**: Operates on raw text chunks before AST parsing, auto-closing unclosed bold markers (`**`), code fences (```` ``` ````), tables, and lists.
-2. **Non-Mutating AST Citation Plugin (`remarkCitations.ts`)**: Traverses the Markdown AST recursively to detect sentence-level citations (`[N]`) exclusively in standard prose nodes (paragraphs, lists, blockquotes, bold/italics), leaving code blocks, inline code, math, and links untouched.
-3. **Three-State Citation Lifecycle (`CitationBadge.tsx`)**:
-   - `pending`: Rendered in text before verification metadata arrives; displays neutral pulsing badge, disabled from click navigation to prevent invalid viewer state.
-   - `verified`: Grounded evidence verified; renders blue badge with evidence quote and page number in hover tooltip, deep-linking on click.
-   - `unverified`: Low empirical support; renders amber badge with warning reason on hover.
-4. **Shiki Code Highlighting (`@streamdown/code`)**: Syntax-highlighted code blocks with line numbers, header tags, and copy/download controls.
-5. **KaTeX Math Engine (`@streamdown/math`)**: Configured with `createMathPlugin({ singleDollarTextMath: true })` for inline `$E = mc^2$` and display math `$$\int_0^\infty e^{-x} dx$$`.
-6. **Zero Animation Overhead Post-Stream**: Uses `data-sd-animate` during active token streaming, removing all animation wrappers once streaming finishes.
 
 ---
 
