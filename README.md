@@ -3,6 +3,9 @@
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15-black?logo=next.js&logoColor=white)](https://nextjs.org/)
+[![Streamdown](https://img.shields.io/badge/Streamdown-2.8-blue)](https://streamdown.ai/)
+[![Shiki](https://img.shields.io/badge/Shiki-Syntax_Highlighter-brightgreen)](https://shiki.style/)
+[![KaTeX](https://img.shields.io/badge/KaTeX-Math-teal)](https://katex.org/)
 [![ParadeDB](https://img.shields.io/badge/ParadeDB-PostgreSQL_16-336791?logo=postgresql&logoColor=white)](https://www.paradedb.com/)
 [![pgvector](https://img.shields.io/badge/pgvector-0.8-blue)](https://github.com/pgvector/pgvector)
 [![Celery 5](https://img.shields.io/badge/Celery-5.4-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
@@ -97,6 +100,7 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | | **Day 13** | YouTube transcripts & `faster-whisper` audio transcription with timestamp locators | ✅ Complete |
 | | **Day 14** | `ingest_ocr_gpu` worker queue with PaddleOCR/Tesseract low-density fallback | ✅ Complete |
 | | **Day 15** | Multi-format frontend viewer supporting character-span text highlighting and media seeking, with citation locator propagation | ✅ Complete |
+| | **Streamdown Chat** | Streamdown 2.8 integration, Shiki syntax highlighting, KaTeX math, non-mutating citation AST, 3-state citation badges | ✅ Complete |
 | **Week 4** | **Days 16–20** | Studio artifacts (Summary, FAQ, Study Guide, Timeline) & Two-Host Podcast Engine | ⏳ Upcoming |
 | **Week 5** | **Days 21–25** | 100+ QA evaluation harness, token-bucket rate limiter, OpenTelemetry, container hardening | ⏳ Upcoming |
 
@@ -282,6 +286,22 @@ Verifies Next.js 15 App Router compilation, static page generation, and strict T
 | `GET` | `/sources/{id}/content` | Retrieve canonical reconstructed text content & metadata | Bearer |
 | `POST` | `/notebooks/{id}/chat` | SSE streaming chat with citations and grounding verification | Bearer |
 | `GET` | `/notebooks/{id}/messages` | Retrieve conversation history and persisted citation state | Bearer |
+
+---
+
+## Streamdown AI Chat Streaming Architecture
+
+The assistant chat workspace uses **[Streamdown](https://streamdown.ai/)** as its streaming Markdown renderer, eliminating layout shifts and unterminated syntax breakages while streaming tokens:
+
+1. **String-Level Incomplete Repair (`remend`)**: Operates on raw text chunks before AST parsing, auto-closing unclosed bold markers (`**`), code fences (```` ``` ````), tables, and lists.
+2. **Non-Mutating AST Citation Plugin (`remarkCitations.ts`)**: Traverses the Markdown AST recursively to detect sentence-level citations (`[N]`) exclusively in standard prose nodes (paragraphs, lists, blockquotes, bold/italics), leaving code blocks, inline code, math, and links untouched.
+3. **Three-State Citation Lifecycle (`CitationBadge.tsx`)**:
+   - `pending`: Rendered in text before verification metadata arrives; displays neutral pulsing badge, disabled from click navigation to prevent invalid viewer state.
+   - `verified`: Grounded evidence verified; renders blue badge with evidence quote and page number in hover tooltip, deep-linking on click.
+   - `unverified`: Low empirical support; renders amber badge with warning reason on hover.
+4. **Shiki Code Highlighting (`@streamdown/code`)**: Syntax-highlighted code blocks with line numbers, header tags, and copy/download controls.
+5. **KaTeX Math Engine (`@streamdown/math`)**: Configured with `createMathPlugin({ singleDollarTextMath: true })` for inline `$E = mc^2$` and display math `$$\int_0^\infty e^{-x} dx$$`.
+6. **Zero Animation Overhead Post-Stream**: Uses `data-sd-animate` during active token streaming, removing all animation wrappers once streaming finishes.
 
 ---
 
