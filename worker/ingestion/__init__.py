@@ -10,6 +10,11 @@ from worker.ingestion.chunker import (
 )
 from worker.ingestion.embedder import EmbeddingBatcher, EmbeddingModelProvider
 from worker.ingestion.models import Block, BlockKind
+from worker.ingestion.summarizer import (
+    MapSummary,
+    SourceSummarizer,
+    build_bounded_document_excerpt,
+)
 from worker.ingestion.parsers import (
     AudioParser,
     BaseParser,
@@ -51,4 +56,7 @@ __all__ = [
     "ChildChunkData",
     "EmbeddingBatcher",
     "EmbeddingModelProvider",
+    "MapSummary",
+    "SourceSummarizer",
+    "build_bounded_document_excerpt",
 ]

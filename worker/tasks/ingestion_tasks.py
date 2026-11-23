@@ -50,6 +50,7 @@ from worker.ingestion import (
     ParentChunkData,
     PptxParser,
     PyMuPDFParser,
+    SourceSummarizer,
     StructureAwareChunker,
     TrafilaturaWebParser,
     YouTubeTranscriptParser,
@@ -148,6 +149,28 @@ async def _async_increment_source_units(source_id: str, delta: int) -> tuple[int
         )
         await session.commit()
         return new_processed, total
+
+
+async def _async_get_parent_chunks(source_id: str) -> list[ParentChunk]:
+    async with AsyncSessionLocal() as session:
+        stmt = (
+            select(ParentChunk)
+            .where(ParentChunk.source_id == uuid.UUID(source_id))
+            .order_by(ParentChunk.ordinal.asc())
+        )
+        res = await session.execute(stmt)
+        return list(res.scalars().all())
+
+
+async def _async_update_source_status(source_id: str, status: str) -> None:
+    async with AsyncSessionLocal() as session:
+        stmt = (
+            update(Source)
+            .where(Source.id == uuid.UUID(source_id))
+            .values(status=status)
+        )
+        await session.execute(stmt)
+        await session.commit()
 
 
 def mark_source_failed(source_id: str, error: str) -> None:
@@ -740,14 +763,50 @@ def finalize_source_ingestion(batch_counts: list[int], source_id: str) -> None:
     if not source:
         return
 
-    # Generate initial map summary structure
-    map_summary = {
-        "title": source.title,
-        "total_chunks": total_chunks,
-        "thesis": f"Synthesized knowledge corpus for {source.title}.",
-        "themes": ["Overview", "Analysis", "Key Insights"],
-        "entities": [],
-    }
+    # 1. Update source status to 'summarizing' and emit progress event
+    try:
+        run_async(_async_update_source_status(source_id, "summarizing"))
+        publish_event(
+            source_id,
+            "source.progress",
+            status="summarizing",
+            processed_units=source.total_units or total_chunks,
+            total_units=source.total_units or total_chunks,
+        )
+    except Exception as exc:
+        log.warning("finalize_source_ingestion.status_update_failed", source_id=source_id, error=str(exc))
+
+    # 2. Fetch parent chunks for map summary generation
+    try:
+        parent_chunks = run_async(_async_get_parent_chunks(source_id))
+        if not isinstance(parent_chunks, list):
+            parent_chunks = []
+    except Exception as exc:
+        log.warning("finalize_source_ingestion.get_parents_failed", source_id=source_id, error=str(exc))
+        parent_chunks = []
+
+    # 3. Generate 400-token map_summary via SourceSummarizer (with LLM & extractive fallback)
+    summarizer = SourceSummarizer()
+    try:
+        map_summary = run_async(
+            summarizer.generate_map_summary(
+                source_title=source.title,
+                parent_chunks=parent_chunks,
+                total_chunks=total_chunks,
+            )
+        )
+    except Exception as exc:
+        log.warning("finalize_source_ingestion.summarizer_failed", source_id=source_id, error=str(exc))
+        map_summary = {
+            "title": source.title,
+            "total_chunks": total_chunks,
+            "thesis": f"Synthesized knowledge corpus for {source.title}.",
+            "themes": ["Overview", "Analysis", "Key Insights"],
+            "entities": [],
+            "key_points": [f"Knowledge corpus indexed for {source.title}."],
+            "summary": f"Synthesized knowledge corpus for {source.title}.",
+            "token_count": 10,
+        }
 
     async def _complete() -> None:
         async with AsyncSessionLocal() as session:
