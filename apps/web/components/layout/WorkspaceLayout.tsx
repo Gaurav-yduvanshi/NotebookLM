@@ -22,9 +22,10 @@ import { Header } from "./Header";
 import { SourceList } from "../sources/SourceList";
 import { UploadModal } from "../sources/UploadModal";
 import { DocumentViewer } from "../viewer/DocumentViewer";
-import { Notebook, Source, Citation, TextHighlight, MediaSeek } from "../../lib/types";
+import { Notebook, Source, Citation, TextHighlight, MediaSeek, ChatMessage } from "../../lib/types";
 import { type BoundingBoxHighlight } from "../viewer/HighlightLayer";
 import { api } from "../../lib/api";
+import { StreamdownRenderer } from "../chat/StreamdownRenderer";
 
 interface WorkspaceLayoutProps {
   notebook: Notebook;
@@ -69,9 +70,7 @@ export function WorkspaceLayout({
   const [question, setQuestion] = useState("");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [messages, setMessages] = useState<
-    Array<{ id: string; role: "user" | "assistant"; content: string; citations?: Citation[] }>
-  >([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   // Load prior messages if any exist
   React.useEffect(() => {
@@ -84,6 +83,7 @@ export function WorkspaceLayout({
               role: m.role,
               content: m.content,
               citations: m.citations || [],
+              status: "completed" as const,
             }))
           );
           if (msgs[0].conversation_id) {
@@ -241,8 +241,8 @@ export function WorkspaceLayout({
 
     setMessages((prev) => [
       ...prev,
-      { id: tempUserId, role: "user", content: userText },
-      { id: tempAssistantId, role: "assistant", content: "" },
+      { id: tempUserId, role: "user", content: userText, status: "completed" },
+      { id: tempAssistantId, role: "assistant", content: "", status: "streaming", citations: [] },
     ]);
     setQuestion("");
     setIsStreaming(true);
@@ -271,7 +271,7 @@ export function WorkspaceLayout({
           onToken: (token) => {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === tempAssistantId || (m.role === "assistant" && m === prev[prev.length - 1])
+                m.id === tempAssistantId || (m.role === "assistant" && m.id === prev[prev.length - 1]?.id)
                   ? { ...m, content: m.content + token }
                   : m
               )
@@ -280,7 +280,7 @@ export function WorkspaceLayout({
           onCitationVerify: (citation) => {
             setMessages((prev) =>
               prev.map((m) => {
-                if (m.id === tempAssistantId || (m.role === "assistant" && m === prev[prev.length - 1])) {
+                if (m.id === tempAssistantId || (m.role === "assistant" && m.id === prev[prev.length - 1]?.id)) {
                   const existing = m.citations || [];
                   const updated = [...existing.filter((c) => c.marker !== citation.marker), citation];
                   return { ...m, citations: updated };
@@ -291,13 +291,24 @@ export function WorkspaceLayout({
           },
           onDone: () => {
             setIsStreaming(false);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId || (m.role === "assistant" && m.id === prev[prev.length - 1]?.id)
+                  ? { ...m, status: "completed" }
+                  : m
+              )
+            );
           },
           onError: (err) => {
             console.error("Chat streaming error:", err);
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === tempAssistantId && !m.content
-                  ? { ...m, content: "An error occurred while streaming the answer." }
+                m.id === tempAssistantId || (m.role === "assistant" && m.id === prev[prev.length - 1]?.id)
+                  ? {
+                      ...m,
+                      content: m.content || "An error occurred while streaming the answer.",
+                      status: "error",
+                    }
                   : m
               )
             );
@@ -417,85 +428,24 @@ export function WorkspaceLayout({
     }
   };
 
-  const renderMessageContent = (m: {
-    role: string;
-    content: string;
-    citations?: Citation[];
-  }) => {
+  const renderMessageContent = (m: ChatMessage, isLastAssistant: boolean) => {
     if (!m.content) {
-      return isStreaming && m.role === "assistant" ? (
+      return m.status === "streaming" && m.role === "assistant" ? (
         <span className="inline-block w-1.5 h-3 bg-blue-400 animate-pulse align-middle" />
       ) : null;
     }
 
     if (m.role === "user") {
-      return <span>{m.content}</span>;
+      return <span className="whitespace-pre-wrap">{m.content}</span>;
     }
 
-    const citations = m.citations || [];
-    const parts = m.content.split(/(\[\d+\])/g);
-
     return (
-      <span className="leading-relaxed">
-        {parts.map((part, idx) => {
-          const match = part.match(/^\[(\d+)\]$/);
-          if (!match) {
-            return <span key={idx}>{part}</span>;
-          }
-
-          const marker = parseInt(match[1], 10);
-          const cite = citations.find((c) => c.marker === marker);
-          const isVerified = cite ? cite.verified : true;
-          const isUnverified = cite && !cite.verified;
-
-          return (
-            <span key={idx} className="relative inline-block group mx-0.5 align-baseline">
-              <button
-                type="button"
-                onClick={() =>
-                  handleCitationClick(cite || { marker, verified: false }, marker)
-                }
-                className={`inline-flex items-center px-1.5 py-0.2 rounded font-mono text-[10px] font-bold transition-all shadow-sm ${
-                  isUnverified
-                    ? "bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 hover:border-amber-400"
-                    : "bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/40 hover:border-blue-400"
-                }`}
-                title={
-                  isUnverified
-                    ? cite?.reason || "Low empirical support"
-                    : `View source evidence [${marker}]`
-                }
-              >
-                [{marker}]
-              </button>
-
-              {/* Tooltip on badge hover */}
-              <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:flex flex-col z-30 w-64 p-2.5 rounded-lg bg-slate-900 border border-white/10 shadow-2xl text-[11px] font-sans text-slate-200">
-                <span className="font-mono text-[10px] font-semibold text-blue-400 mb-1">
-                  {isUnverified ? "⚠️ Low Support Warning" : `Evidence Block [${marker}]`}
-                  {cite?.page ? ` • Page ${cite.page}` : ""}
-                </span>
-                {cite?.quote ? (
-                  <span className="line-clamp-3 text-slate-300 italic text-[10px] leading-tight">
-                    &ldquo;{cite.quote}&rdquo;
-                  </span>
-                ) : isUnverified ? (
-                  <span className="text-amber-300 text-[10px]">
-                    {cite?.reason || "Claim confidence is below threshold"}
-                  </span>
-                ) : (
-                  <span className="text-slate-400 text-[10px]">
-                    Click to view highlighted passage in PDF viewer
-                  </span>
-                )}
-              </span>
-            </span>
-          );
-        })}
-        {isStreaming && m.role === "assistant" && (
-          <span className="inline-block w-1.5 h-3 bg-blue-400 animate-pulse align-middle ml-1" />
-        )}
-      </span>
+      <StreamdownRenderer
+        content={m.content}
+        isStreaming={m.status === "streaming" && isLastAssistant}
+        citations={m.citations || []}
+        onCitationClick={handleCitationClick}
+      />
     );
   };
 
@@ -648,7 +598,7 @@ export function WorkspaceLayout({
                             : "bg-white/[0.03] border border-white/[0.08] text-slate-200"
                         }`}
                       >
-                        {renderMessageContent(m)}
+                        {renderMessageContent(m, m.id === messages[messages.length - 1]?.id)}
                       </div>
                     </div>
                   ))}

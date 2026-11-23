@@ -18,8 +18,15 @@ import { TextViewer } from "./TextViewer";
 import { MediaViewer } from "./MediaViewer";
 
 // Dynamically import PdfCanvas with SSR disabled to prevent server-side canvas/window errors
+// Includes retry logic for transient dynamic chunk loading failures
 const DynamicPdfCanvas = dynamic(
-  () => import("./PdfCanvas").then((mod) => mod.PdfCanvas),
+  () =>
+    import("./PdfCanvas")
+      .then((mod) => mod.PdfCanvas)
+      .catch((err) => {
+        console.warn("Retrying PdfCanvas chunk import...", err);
+        return import("./PdfCanvas").then((mod) => mod.PdfCanvas);
+      }),
   {
     ssr: false,
     loading: () => (
@@ -30,6 +37,44 @@ const DynamicPdfCanvas = dynamic(
     ),
   }
 );
+
+class PdfErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; error: any }
+> {
+  constructor(props: any) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error: any) {
+    return { hasError: true, error };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="h-full flex flex-col items-center justify-center p-6 text-center text-slate-400">
+          <AlertCircle className="w-8 h-8 text-amber-400 mb-2 opacity-80" />
+          <p className="text-xs font-semibold text-amber-300">PDF Viewer Notice</p>
+          <p className="text-[11px] text-slate-500 mt-1 max-w-sm">
+            {this.state.error?.message?.includes("chunk")
+              ? "A fresh version of the PDF engine was compiled. Please refresh to load."
+              : this.state.error?.message || "Failed to load PDF engine."}
+          </p>
+          <button
+            onClick={() => {
+              this.setState({ hasError: false, error: null });
+              window.location.reload();
+            }}
+            className="mt-3 px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-md border border-slate-700 transition-colors"
+          >
+            Refresh Viewer
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 interface DocumentViewerProps {
   source: Source | null;
@@ -152,11 +197,13 @@ export function DocumentViewer({
               <p className="text-[11px] text-slate-500 mt-1">{error}</p>
             </div>
           ) : (
-            <DynamicPdfCanvas
-              fileUrl={viewUrl}
-              highlights={highlights}
-              initialPage={initialPage}
-            />
+            <PdfErrorBoundary>
+              <DynamicPdfCanvas
+                fileUrl={viewUrl}
+                highlights={highlights}
+                initialPage={initialPage}
+              />
+            </PdfErrorBoundary>
           )
         )}
 
