@@ -171,7 +171,7 @@ class MessageOut(OrmBase):
 
 class ArtifactCreateRequest(BaseModel):
     kind: Literal["summary", "faq", "study_guide", "timeline", "audio"]
-    source_ids: list[uuid.UUID] = Field(min_length=1)
+    source_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
 class ArtifactCreateResponse(BaseModel):
