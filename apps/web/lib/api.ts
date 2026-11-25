@@ -5,6 +5,9 @@
  */
 
 import {
+  Artifact,
+  ArtifactCreateResponse,
+  ArtifactKind,
   AuthResponse,
   ConfirmUploadRequest,
   ConfirmUploadResponse,
@@ -327,6 +330,38 @@ class ApiClient {
         }
       }
     }
+  }
+
+  // ── Studio Artifacts ────────────────────────────────────────────────────────
+  async createArtifact(
+    notebookId: string,
+    kind: ArtifactKind,
+    sourceIds?: string[]
+  ): Promise<ArtifactCreateResponse> {
+    return this.request<ArtifactCreateResponse>(
+      `/notebooks/${notebookId}/artifacts`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          kind,
+          source_ids: sourceIds || [],
+        }),
+      }
+    );
+  }
+
+  async getArtifacts(notebookId: string): Promise<Artifact[]> {
+    return this.request<Artifact[]>(`/notebooks/${notebookId}/artifacts`);
+  }
+
+  async getArtifact(artifactId: string): Promise<Artifact> {
+    return this.request<Artifact>(`/artifacts/${artifactId}`);
+  }
+
+  async deleteArtifact(artifactId: string): Promise<DeleteResponse> {
+    return this.request<DeleteResponse>(`/artifacts/${artifactId}`, {
+      method: "DELETE",
+    });
   }
 }
 
