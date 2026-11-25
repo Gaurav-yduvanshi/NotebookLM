@@ -154,3 +154,143 @@ export interface MediaSeek {
   autoPlay?: boolean;
 }
 
+// ── Studio Artifacts ──────────────────────────────────────────────────────────
+
+export type ArtifactKind =
+  | "summary"
+  | "faq"
+  | "study_guide"
+  | "timeline"
+  | "audio";
+
+export type ArtifactStatus = "queued" | "running" | "ready" | "failed";
+
+export interface SourceAttribution {
+  source_id: string;
+  title: string;
+  contribution: string;
+}
+
+// Executive Summary (Briefing Doc)
+export interface ExecutiveSummaryTheme {
+  theme: string;
+  summary: string;
+  bullet_points: string[];
+  source_titles?: string[];
+}
+
+export interface ExecutiveSummaryContent {
+  title: string;
+  executive_overview: string;
+  key_takeaways: string[];
+  themes: ExecutiveSummaryTheme[];
+  entities: string[];
+  source_attributions: SourceAttribution[];
+  token_count?: number;
+}
+
+// FAQ
+export interface FAQItem {
+  question: string;
+  answer: string;
+  category: string;
+  source_titles: string[];
+}
+
+export interface FAQContent {
+  title: string;
+  overview: string;
+  faqs: FAQItem[];
+  total_questions: number;
+  source_attributions?: SourceAttribution[];
+  token_count?: number;
+}
+
+// Study Guide
+export interface StudyGuideGlossaryTerm {
+  term: string;
+  definition: string;
+  source_titles: string[];
+}
+
+export interface StudyGuideConcept {
+  concept: string;
+  explanation: string;
+  key_takeaways: string[];
+  source_titles: string[];
+}
+
+export interface StudyGuideQuizQuestion {
+  question: string;
+  options: string[];
+  correct_answer: string;
+  explanation: string;
+  source_titles: string[];
+}
+
+export interface StudyGuideEssayPrompt {
+  prompt: string;
+  guidance: string;
+  source_titles: string[];
+}
+
+export interface StudyGuideContent {
+  title: string;
+  overview: string;
+  glossary: StudyGuideGlossaryTerm[];
+  core_concepts: StudyGuideConcept[];
+  quiz_questions: StudyGuideQuizQuestion[];
+  essay_prompts: StudyGuideEssayPrompt[];
+  source_attributions: SourceAttribution[];
+  token_count?: number;
+}
+
+// Timeline
+export interface TimelineEra {
+  name: string;
+  time_range: string;
+  summary: string;
+}
+
+export interface TimelineEvent {
+  date: string;
+  title: string;
+  description: string;
+  significance: string;
+  era: string;
+  source_titles: string[];
+}
+
+export interface TimelineContent {
+  title: string;
+  overview: string;
+  eras: TimelineEra[];
+  events: TimelineEvent[];
+  total_events: number;
+  source_attributions: SourceAttribution[];
+  token_count?: number;
+}
+
+export interface Artifact {
+  id: string;
+  notebook_id: string;
+  kind: ArtifactKind;
+  source_ids: string[];
+  content?: any;
+  audio_url?: string | null;
+  status: ArtifactStatus;
+  error?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ArtifactCreateRequest {
+  kind: ArtifactKind;
+  source_ids?: string[];
+}
+
+export interface ArtifactCreateResponse {
+  artifact_id: string;
+  status: string;
+}
+

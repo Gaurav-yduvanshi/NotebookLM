@@ -70,6 +70,8 @@ COPY worker/ ./worker/
 COPY apps/api/app/core/ ./app/core/
 COPY apps/api/app/models/ ./app/models/
 COPY apps/api/app/db/ ./app/db/
+COPY apps/api/app/llm/ ./app/llm/
+COPY apps/api/app/studio/ ./app/studio/
 COPY infra/docker/worker-entrypoint.sh /usr/local/bin/worker-entrypoint.sh
 RUN chmod +x /usr/local/bin/worker-entrypoint.sh && \
     chown -R workeruser:workeruser /app

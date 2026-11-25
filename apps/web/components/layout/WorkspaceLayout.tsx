@@ -26,6 +26,7 @@ import { Notebook, Source, Citation, TextHighlight, MediaSeek, ChatMessage } fro
 import { type BoundingBoxHighlight } from "../viewer/HighlightLayer";
 import { api } from "../../lib/api";
 import { StreamdownRenderer } from "../chat/StreamdownRenderer";
+import { StudioPanel } from "../studio/StudioPanel";
 
 interface WorkspaceLayoutProps {
   notebook: Notebook;
@@ -682,74 +683,13 @@ export function WorkspaceLayout({
               </div>
 
               {/* Panel Content */}
-              <div className="flex-1 overflow-y-auto p-4">
+              <div className={`flex-1 ${rightTab === "studio" ? "overflow-hidden flex flex-col" : "overflow-y-auto p-4"}`}>
                 {rightTab === "studio" ? (
-                  /* Studio Tools */
-                  <div className="space-y-4">
-                    {/* Audio Overview Card */}
-                    <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.08] border-t-2 border-t-indigo-500/70 shadow-sm space-y-3">
-                      <div className="flex items-center space-x-2 text-indigo-400">
-                        <Headphones className="w-4 h-4" />
-                        <h4 className="text-xs font-semibold uppercase tracking-wider">
-                          Audio Overview
-                        </h4>
-                      </div>
-                      <p className="text-xs text-slate-400 leading-relaxed">
-                        Generate a 2-host deep dive podcast discussing and synthesizing your sources.
-                      </p>
-                      <button className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-medium transition-colors flex items-center justify-center space-x-1.5 shadow-sm">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Generate Audio</span>
-                      </button>
-                    </div>
-
-                    {/* Studio Quick Reducers List */}
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] font-semibold text-slate-400 px-1 uppercase tracking-wider">
-                        Synthesis Reducers
-                      </p>
-
-                      <button className="w-full flex items-center space-x-3 p-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.06] hover:border-white/[0.12] text-left transition-colors group">
-                        <div className="h-7 w-7 rounded-md bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 flex-shrink-0">
-                          <BookOpen className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-xs font-medium text-slate-200 group-hover:text-white">Study Guide</div>
-                          <div className="text-[11px] text-slate-400 truncate">Glossary terms and sample quizzes</div>
-                        </div>
-                      </button>
-
-                      <button className="w-full flex items-center space-x-3 p-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.06] hover:border-white/[0.12] text-left transition-colors group">
-                        <div className="h-7 w-7 rounded-md bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 flex-shrink-0">
-                          <FileQuestion className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-xs font-medium text-slate-200 group-hover:text-white">FAQ</div>
-                          <div className="text-[11px] text-slate-400 truncate">Frequently asked questions & answers</div>
-                        </div>
-                      </button>
-
-                      <button className="w-full flex items-center space-x-3 p-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.06] hover:border-white/[0.12] text-left transition-colors group">
-                        <div className="h-7 w-7 rounded-md bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 flex-shrink-0">
-                          <Clock className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-xs font-medium text-slate-200 group-hover:text-white">Timeline</div>
-                          <div className="text-[11px] text-slate-400 truncate">Chronological event mapping</div>
-                        </div>
-                      </button>
-
-                      <button className="w-full flex items-center space-x-3 p-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.06] hover:border-white/[0.12] text-left transition-colors group">
-                        <div className="h-7 w-7 rounded-md bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 flex-shrink-0">
-                          <FileText className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-xs font-medium text-slate-200 group-hover:text-white">Briefing Doc</div>
-                          <div className="text-[11px] text-slate-400 truncate">Executive summary & takeaways</div>
-                        </div>
-                      </button>
-                    </div>
-                  </div>
+                  <StudioPanel
+                    notebookId={notebook.id}
+                    selectedSourceIds={Array.from(selectedSourceIds)}
+                    sources={liveSources}
+                  />
                 ) : (
                   /* Document Viewer with PdfCanvas */
                   <div className="h-full flex flex-col">

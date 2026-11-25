@@ -11,6 +11,16 @@ from app.studio.reducers import (
     FAQItem,
     FAQReducer,
     SourceAttribution,
+    StudyGuideArtifact,
+    StudyGuideConcept,
+    StudyGuideEssayPrompt,
+    StudyGuideGlossaryTerm,
+    StudyGuideQuizQuestion,
+    StudyGuideReducer,
+    TimelineArtifact,
+    TimelineEra,
+    TimelineEvent,
+    TimelineReducer,
 )
 
 __all__ = [
@@ -21,4 +31,14 @@ __all__ = [
     "FAQItem",
     "FAQReducer",
     "SourceAttribution",
+    "StudyGuideArtifact",
+    "StudyGuideConcept",
+    "StudyGuideEssayPrompt",
+    "StudyGuideGlossaryTerm",
+    "StudyGuideQuizQuestion",
+    "StudyGuideReducer",
+    "TimelineArtifact",
+    "TimelineEra",
+    "TimelineEvent",
+    "TimelineReducer",
 ]

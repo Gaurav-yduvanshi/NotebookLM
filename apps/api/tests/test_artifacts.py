@@ -142,6 +142,56 @@ class TestArtifactsAPI:
         assert poll_resp.status_code == 200
         assert poll_resp.json()["kind"] == "faq"
 
+    async def test_trigger_study_guide_success(
+        self,
+        client: AsyncClient,
+        auth_headers: dict[str, str],
+        user_a_notebook_with_source: tuple[str, str],
+    ):
+        nb_id, src_id = user_a_notebook_with_source
+
+        resp = await client.post(
+            f"/notebooks/{nb_id}/artifacts",
+            headers=auth_headers,
+            json={
+                "kind": "study_guide",
+                "source_ids": [src_id],
+            },
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["status"] == "queued"
+
+        art_id = data["artifact_id"]
+        poll_resp = await client.get(f"/artifacts/{art_id}", headers=auth_headers)
+        assert poll_resp.status_code == 200
+        assert poll_resp.json()["kind"] == "study_guide"
+
+    async def test_trigger_timeline_success(
+        self,
+        client: AsyncClient,
+        auth_headers: dict[str, str],
+        user_a_notebook_with_source: tuple[str, str],
+    ):
+        nb_id, src_id = user_a_notebook_with_source
+
+        resp = await client.post(
+            f"/notebooks/{nb_id}/artifacts",
+            headers=auth_headers,
+            json={
+                "kind": "timeline",
+                "source_ids": [src_id],
+            },
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["status"] == "queued"
+
+        art_id = data["artifact_id"]
+        poll_resp = await client.get(f"/artifacts/{art_id}", headers=auth_headers)
+        assert poll_resp.status_code == 200
+        assert poll_resp.json()["kind"] == "timeline"
+
     async def test_trigger_artifact_defaults_to_all_ready_sources(
         self,
         client: AsyncClient,
@@ -330,3 +380,179 @@ async def test_direct_artifact_generation(
     assert "executive_overview" in out.content
     assert "Quantum Computing" in out.content["title"]
     assert len(out.content["key_takeaways"]) > 0
+
+
+@pytest.mark.asyncio
+async def test_direct_study_guide_generation(
+    client: AsyncClient,
+    auth_headers: dict[str, str],
+    user_a_notebook_with_source: tuple[str, str],
+    db_session: AsyncSession,
+):
+    nb_id, src_id = user_a_notebook_with_source
+
+    create_resp = await client.post(
+        f"/notebooks/{nb_id}/artifacts",
+        headers=auth_headers,
+        json={"kind": "study_guide", "source_ids": [src_id]},
+    )
+    art_id = uuid.UUID(create_resp.json()["artifact_id"])
+
+    from app.models.orm import User
+    from sqlalchemy import select
+    res = await db_session.execute(select(User).where(User.email == "alice@example.com"))
+    user = res.scalar_one()
+
+    from unittest.mock import AsyncMock, MagicMock
+    from app.llm.gateway import LLMResponse, TokenUsage
+    import json
+
+    mock_sg_json = {
+        "title": "Study Guide: Quantum Mechanics & Computation",
+        "overview": "Key principles of quantum computation.",
+        "glossary": [
+            {
+                "term": "Qubit",
+                "definition": "The basic unit of quantum information.",
+                "source_titles": ["Quantum Computing Principles"],
+            }
+        ],
+        "core_concepts": [
+            {
+                "concept": "Superposition",
+                "explanation": "Ability of a quantum system to be in multiple states simultaneously.",
+                "key_takeaways": ["Enables exponential computational speedup"],
+                "source_titles": ["Quantum Computing Principles"],
+            }
+        ],
+        "quiz_questions": [
+            {
+                "question": "What enables exponential computational speedup?",
+                "options": ["A) Entanglement & superposition", "B) Higher clock speeds", "C) Binary switches", "D) Analog resistors"],
+                "correct_answer": "A) Entanglement & superposition",
+                "explanation": "Quantum states allow parallel amplitude exploration.",
+                "source_titles": ["Quantum Computing Principles"],
+            }
+        ],
+        "essay_prompts": [
+            {
+                "prompt": "Explain how quantum error correction mitigates environmental decoherence.",
+                "guidance": "Discuss physical qubit overhead and syndrome measurement.",
+                "source_titles": ["Quantum Computing Principles"],
+            }
+        ],
+        "source_attributions": [],
+    }
+
+    mock_gateway = MagicMock()
+    mock_gateway.complete = AsyncMock(
+        return_value=LLMResponse(
+            text=json.dumps(mock_sg_json),
+            provider="openai",
+            model="gpt-4o",
+            usage=TokenUsage(
+                input_tokens=220,
+                output_tokens=150,
+                total_tokens=370,
+                cost_usd=0.001,
+                estimated_tokens=False,
+                pricing_known=True,
+            ),
+        )
+    )
+
+    out = await generate_artifact_direct(
+        db=db_session,
+        artifact_id=art_id,
+        user_id=user.id,
+        gateway=mock_gateway,
+    )
+
+    assert out.status == "ready"
+    assert out.content is not None
+    assert "Study Guide:" in out.content["title"]
+    assert len(out.content["glossary"]) == 1
+    assert out.content["glossary"][0]["term"] == "Qubit"
+    assert len(out.content["quiz_questions"]) == 1
+    assert out.content["quiz_questions"][0]["correct_answer"].startswith("A)")
+
+
+@pytest.mark.asyncio
+async def test_direct_timeline_generation(
+    client: AsyncClient,
+    auth_headers: dict[str, str],
+    user_a_notebook_with_source: tuple[str, str],
+    db_session: AsyncSession,
+):
+    nb_id, src_id = user_a_notebook_with_source
+
+    create_resp = await client.post(
+        f"/notebooks/{nb_id}/artifacts",
+        headers=auth_headers,
+        json={"kind": "timeline", "source_ids": [src_id]},
+    )
+    art_id = uuid.UUID(create_resp.json()["artifact_id"])
+
+    from app.models.orm import User
+    from sqlalchemy import select
+    res = await db_session.execute(select(User).where(User.email == "alice@example.com"))
+    user = res.scalar_one()
+
+    from unittest.mock import AsyncMock, MagicMock
+    from app.llm.gateway import LLMResponse, TokenUsage
+    import json
+
+    mock_tl_json = {
+        "title": "Timeline of Quantum Discoveries",
+        "overview": "Historical milestones in quantum computer science.",
+        "eras": [
+            {
+                "name": "Foundational Era",
+                "time_range": "1980–1994",
+                "summary": "Feynman and Shor establish theoretical foundations.",
+            }
+        ],
+        "events": [
+            {
+                "date": "1994",
+                "title": "Shor's Algorithm Published",
+                "description": "Peter Shor demonstrates polynomial-time integer factorization on a quantum machine.",
+                "significance": "Proved theoretical quantum supremacy over classical cryptography.",
+                "era": "Foundational Era",
+                "source_titles": ["Quantum Computing Principles"],
+            }
+        ],
+        "total_events": 1,
+        "source_attributions": [],
+    }
+
+    mock_gateway = MagicMock()
+    mock_gateway.complete = AsyncMock(
+        return_value=LLMResponse(
+            text=json.dumps(mock_tl_json),
+            provider="openai",
+            model="gpt-4o",
+            usage=TokenUsage(
+                input_tokens=200,
+                output_tokens=140,
+                total_tokens=340,
+                cost_usd=0.001,
+                estimated_tokens=False,
+                pricing_known=True,
+            ),
+        )
+    )
+
+    out = await generate_artifact_direct(
+        db=db_session,
+        artifact_id=art_id,
+        user_id=user.id,
+        gateway=mock_gateway,
+    )
+
+    assert out.status == "ready"
+    assert out.content is not None
+    assert "Timeline of Quantum" in out.content["title"]
+    assert len(out.content["events"]) == 1
+    assert out.content["events"][0]["date"] == "1994"
+    assert out.content["events"][0]["significance"] is not None
