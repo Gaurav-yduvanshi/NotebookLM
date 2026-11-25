@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     # Presigned URL expiry in seconds (default: 1 hour for uploads, 10 min for view)
     S3_UPLOAD_URL_EXPIRY: int = 3600
     S3_VIEW_URL_EXPIRY: int = 600
+    S3_AUDIO_URL_EXPIRY: int = 3600
 
     # ── JWT ──────────────────────────────────────────────────────────────────
     JWT_SECRET_KEY: str = Field(
@@ -91,6 +92,40 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_BYTES: int = 200 * 1024 * 1024
     # Page batch size for Stage 1 extraction chord
     INGESTION_PAGE_BATCH_SIZE: int = 10
+
+    # ── Studio Podcast / TTS (Day 19) ────────────────────────────────────────
+    TTS_PROVIDER: Literal["kokoro", "openai", "edge", "nvidia", "mock"] = "kokoro"
+    TTS_DEVICE: Literal["auto", "cpu", "cuda"] = "auto"
+    TTS_GPU_ENABLED: bool = False
+    TTS_GPU_MEM_LIMIT_MB: int = Field(default=1024, ge=256)
+    TTS_CPU_THREADS: int = Field(default=2, ge=1, le=16)
+    TTS_LOCAL_CPU_CONCURRENCY: int = Field(default=2, ge=1, le=8)
+    TTS_LOCAL_GPU_CONCURRENCY: int = Field(default=1, ge=1, le=4)
+    TTS_UNLOAD_AFTER_TASK: bool = True
+    TTS_CONCURRENCY: int = Field(default=5, ge=1, le=16)
+    TTS_MAX_RETRIES_PER_TURN: int = Field(default=3, ge=0, le=10)
+    TTS_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0.0)
+    TTS_VOICE_HOST_1: str = "af_heart"
+    TTS_VOICE_HOST_2: str = "am_michael"
+    KOKORO_MODEL_ID: str = "onnx-community/Kokoro-82M-v1.0-ONNX"
+    KOKORO_MODEL_FILENAME: str = "kokoro-v1.0.int8.onnx"
+    KOKORO_VOICES_FILENAME: str = "voices-v1.0.bin"
+    KOKORO_MODEL_PATH: str = ""
+    KOKORO_VOICES_PATH: str = ""
+    OPENAI_TTS_MODEL: str = "gpt-4o-mini-tts"
+    NVIDIA_TTS_URL: str = ""
+    NVIDIA_TTS_FUNCTION_ID: str = ""
+    PODCAST_LLM_PROVIDER: str | None = None
+    PODCAST_LLM_MODEL: str | None = None
+    PODCAST_DEFAULT_DURATION_MINUTES: float = Field(default=4.0, ge=1.0, le=15.0)
+    PODCAST_BASELINE_WPM: float = Field(default=140.0, ge=90.0, le=220.0)
+    PODCAST_TARGET_LUFS: float = -16.0
+    PODCAST_CROSSFADE_MS: int = Field(default=50, ge=0, le=250)
+
+    # ── Redis Query Cache (Day 20) ───────────────────────────────────────────
+    QUERY_CACHE_ENABLED: bool = True
+    QUERY_CACHE_TTL_SECONDS: int = Field(default=3600, ge=60)
+    QUERY_CACHE_CACHE_REFUSALS: bool = False
 
     @computed_field  # type: ignore[prop-decorator]
     @property
