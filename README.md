@@ -10,7 +10,7 @@
 [![pgvector](https://img.shields.io/badge/pgvector-0.8-blue)](https://github.com/pgvector/pgvector)
 [![Celery 5](https://img.shields.io/badge/Celery-5.4-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
 [![Redis 7](https://img.shields.io/badge/Redis-7.2-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![Tests](https://img.shields.io/badge/Tests-256%20Passed-brightgreen)](file:///home/gaurav/ml-workspace/NotebookLM/README.md)
+[![Tests](https://img.shields.io/badge/Tests-282%20Passed-brightgreen)](./README.md)
 
 A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, two-stage Celery chord orchestration, precomputed ~400-token `map_summary` generation for Studio Map-Reduce artifact synthesis, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, sentence-level streaming citation verification, a reactive multi-format viewer supporting character-span text highlighting and second-level media playback seeking, and a two-host podcast studio.
 
@@ -106,7 +106,9 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | | **Day 15** | Multi-format frontend viewer supporting character-span text highlighting and media seeking | ✅ Complete |
 | | **Streamdown Chat** | Streamdown 2.8 integration, Shiki syntax highlighting, KaTeX math, non-mutating citation AST, 3-state citation badges | ✅ Complete |
 | **Week 4** | **Day 16** | Per-source `map_summary` generation in chord finalizer & 400-token PostgreSQL JSONB storage | ✅ Complete |
-| | **Days 17–20** | Studio reducers (Summary, FAQ, Study Guide, Timeline) & Two-Host Podcast Engine | ⏳ Upcoming |
+| | **Day 17** | `POST /notebooks/{id}/artifacts` and structured Pydantic reducers for Executive Summary and FAQ | ✅ Complete |
+| | **Day 18** | Study Guide & Timeline reducers with source references & Next.js Studio panel UI | ✅ Complete |
+| | **Days 19–20** | Two-host dialogue generator, concurrent TTS synthesizer, audio mixer, and synchronized podcast player | ⏳ Upcoming |
 | **Week 5** | **Days 21–25** | 100+ QA evaluation harness, token-bucket rate limiter, OpenTelemetry, container hardening | ⏳ Upcoming |
 
 ---
@@ -155,6 +157,52 @@ Stored directly in `sources.map_summary` (`JSONB`):
 - `summary`: Dense executive overview targeting approximately 400 tokens
 - `token_count`: Tiktoken `cl100k_base` verified token count of the summary
 - `total_chunks`: Total chunks indexed for the source
+
+---
+
+## Studio Artifacts & Cached Map-Reduce Reducers (Days 17–18)
+
+Building upon precomputed `map_summary` representations from ingestion, the **Studio Reduce Pipeline** executes cross-document synthesis on demand without reading raw document chunks:
+
+```
+User selects sources & clicks a Studio reducer card (Summary, FAQ, Study Guide, Timeline)
+                         │
+                         ▼
+             POST /notebooks/{id}/artifacts
+  1. Validates user ownership of notebook & source IDs
+  2. Creates Artifact row (status='queued', kind='summary'|'faq'|'study_guide'|'timeline')
+  3. Dispatches Celery task to 'studio_tts' queue
+                         │
+                         ▼
+        worker.tasks.studio_tasks.generate_studio_artifact
+  1. Status -> 'running'
+  2. Queries map_summary across selected sources (generating missing ones on the fly)
+  3. Formats structured XML context (<source id="..." title="...">...)
+  4. Invokes Pydantic Reducer (ExecutiveSummaryReducer / FAQReducer / StudyGuideReducer / TimelineReducer)
+     - Strict JSON Schema prompting via LLMGateway (preserving NVIDIA_MAX_TOKENS headroom)
+     - Automatic code fence stripping
+     - High-availability extractive fallback on provider failure or invalid JSON
+  5. Status -> 'ready' (or 'failed' on error)
+  6. Stores structured content in PostgreSQL artifacts.content (JSONB)
+                         │
+                         ▼
+               GET /artifacts/{id}
+  Returns 200 OK with status, kind, source attributions, and structured JSON
+```
+
+### Studio Artifact Endpoints
+| Method | Route | Description |
+|---|---|---|
+| `POST` | `/notebooks/{id}/artifacts` | Trigger generation (`kind`: `"summary" \| "faq" \| "study_guide" \| "timeline" \| "audio"`, optional `source_ids`) |
+| `GET` | `/notebooks/{id}/artifacts` | List all artifacts generated for the notebook |
+| `GET` | `/artifacts/{id}` | Poll single artifact status, structured JSON content, and audio URL |
+| `DELETE` | `/artifacts/{id}` | Delete an artifact with strict tenant verification |
+
+### Structured Reducer Models
+1. **`ExecutiveSummaryArtifact` (`kind="summary"`)**: `executive_overview`, `key_takeaways`, `themes`, `entities`, `source_attributions`, `token_count`.
+2. **`FAQArtifact` (`kind="faq"`)**: `overview`, `faqs` (question, answer, category, `source_titles`), `total_questions`, `source_attributions`, `token_count`.
+3. **`StudyGuideArtifact` (`kind="study_guide"`)**: `overview`, `glossary`, `core_concepts`, `quiz_questions` (interactive options, answer key, explanations), `essay_prompts`, `source_attributions`, `token_count`.
+4. **`TimelineArtifact` (`kind="timeline"`)**: `overview`, `eras`, `events` (date, title, description, significance, era, `source_titles`), `total_events`, `source_attributions`, `token_count`.
 
 ---
 
@@ -233,6 +281,8 @@ docker compose -f docker-compose.gpu.yml up --build -d
 # Or: make up-gpu
 ```
 
+> **Worker Container Notes**: Both `worker-io` and `worker-ml` mount/copy `app/core`, `app/models`, `app/db`, `app/llm`, and `app/studio` from `apps/api/app/` because Celery loads all task modules at startup. `worker-io` also receives `LLM_MODEL`, `NVIDIA_MAX_TOKENS`, and provider settings from `.env`, and Studio reducers/map summarizer preserve `NVIDIA_MAX_TOKENS` headroom so reasoning models do not truncate structured JSON.
+
 Verify ParadeDB extensions and health:
 ```bash
 # Verify pgvector and pg_search extensions
@@ -248,21 +298,24 @@ curl -f http://localhost:8000/health/ready
 
 ## Running the Automated Test Suite
 
-The project includes **256 comprehensive automated tests** across the API Gateway, Worker Ingestion Fleets, and Web Frontend.
+The project includes **282 automated tests** across the API Gateway, Worker Ingestion Fleets, Studio Reducer Pipeline, and Web Frontend.
 
-### 1. Run Complete Backend Test Suite (246 tests)
+### 1. Run Complete Backend Test Suite (272 tests)
 ```bash
 cd notebook-clone
-FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest apps/api/tests worker/tests -v
+FAST_EMBEDDING_FALLBACK=1 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b .venv/bin/pytest apps/api/tests worker/tests -v
 ```
+*(Pass `LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b` if `.env` overrides `LLM_MODEL`, as `test_llm_gateway.py` asserts default settings.)*
 
-### 2. Run Worker Ingestion Tests (88 tests)
+### 2. Run Worker Ingestion & Studio Reducer Tests (102 tests)
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests -v
 ```
 Tests verify:
-- Per-source `map_summary` generation, bounded excerpts, malformed rejection, and fallback (`test_summarizer.py`)
+- Executive Summary, FAQ, Study Guide, and Timeline Pydantic reducers, schema validation, NVIDIA token budget preservation, code-fence stripping, and extractive fallback (`test_reducers.py`)
+- Celery `generate_studio_artifact` state machine transitions (`queued` -> `running` -> `ready`) (`test_reducers.py`)
+- Per-source `map_summary` generation, bounded excerpts, NVIDIA token headroom, malformed rejection, and fallback (`test_summarizer.py`)
 - Two-stage chord orchestration, `summarizing` status progression, and scratch key cleanup (`test_ingestion_chord.py`)
 - YouTube transcript fetching, snippet aggregation, and fallback (`test_youtube_parser.py`)
 - Audio transcription via `faster-whisper` and OpenAI Whisper API fallback (`test_audio_parser.py`)
@@ -275,12 +328,15 @@ Tests verify:
 - Embedding batcher, cache hits, and deterministic vectors (`test_embedder.py`)
 - Redis Streams progress events (`test_events.py`)
 
-### 3. Run API Gateway Tests (158 tests)
+### 3. Run API Gateway & Studio Artifact Tests (170 tests)
 ```bash
 cd notebook-clone
-FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest apps/api/tests -v
+FAST_EMBEDDING_FALLBACK=1 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b .venv/bin/pytest apps/api/tests -v
 ```
 Tests verify:
+- Studio Artifact endpoints `POST /notebooks/{id}/artifacts`, `GET /artifacts/{id}`, `GET /notebooks/{id}/artifacts`, and `DELETE /artifacts/{id}` across Summary, FAQ, Study Guide, and Timeline (`test_artifacts.py`)
+- Tenant isolation across artifact generation, polling, listing, and deletion (`test_artifacts.py`)
+- Direct synchronous artifact synthesis with mock LLM gateway (`test_artifacts.py`)
 - Argon2id password hashing, JWT authentication, and token expiry (`test_auth.py`, `test_security.py`)
 - Notebook CRUD and optimistic concurrency versioning (`test_notebooks.py`)
 - Presigned S3 direct upload URLs, confirmation, quotas, and canonical content delivery (`test_sources.py`)
@@ -325,6 +381,10 @@ Verifies Next.js 15 App Router compilation, static page generation, and strict T
 | `GET` | `/sources/{id}/content` | Retrieve canonical reconstructed text content & metadata | Bearer |
 | `POST` | `/notebooks/{id}/chat` | SSE streaming chat with citations and grounding verification | Bearer |
 | `GET` | `/notebooks/{id}/messages` | Retrieve conversation history and persisted citation state | Bearer |
+| `POST` | `/notebooks/{id}/artifacts` | Create queued reduce-phase studio artifact (Summary, FAQ, Study Guide, Timeline) | Bearer |
+| `GET` | `/notebooks/{id}/artifacts` | List all studio artifacts generated for this notebook | Bearer |
+| `GET` | `/artifacts/{id}` | Poll studio artifact generation status and structured content JSON | Bearer |
+| `DELETE` | `/artifacts/{id}` | Permanently delete studio artifact | Bearer |
 
 ---
 
