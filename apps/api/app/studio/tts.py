@@ -25,6 +25,7 @@ import io
 import math
 import os
 import random
+import re
 import struct
 import threading
 import wave
@@ -106,6 +107,49 @@ def pace_to_speed(pace: str | None) -> float:
     return 1.0
 
 
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _split_text_for_tts(text: str, max_chars: int = 220) -> list[str]:
+    """Split long dialogue turns into bounded sentence/clause chunks.
+
+    Keeps Kokoro ONNX decoder activations small so long turns never exceed
+    the 1024 MiB CUDA BFCArena limit on 4 GB GPUs.
+    """
+    cleaned = " ".join(text.strip().split())
+    if not cleaned:
+        return []
+    if len(cleaned) <= max_chars:
+        return [cleaned]
+
+    chunks: list[str] = []
+    for sentence in _SENTENCE_SPLIT_RE.split(cleaned):
+        s = sentence.strip()
+        if not s:
+            continue
+        if len(s) <= max_chars:
+            chunks.append(s)
+            continue
+
+        # Split oversized single sentences on clause punctuation or word boundaries
+        words = s.split()
+        cur: list[str] = []
+        cur_len = 0
+        for w in words:
+            add_len = len(w) + (1 if cur else 0)
+            if cur and cur_len + add_len > max_chars:
+                chunks.append(" ".join(cur))
+                cur = [w]
+                cur_len = len(w)
+            else:
+                cur.append(w)
+                cur_len += add_len
+        if cur:
+            chunks.append(" ".join(cur))
+
+    return chunks or [cleaned]
+
+
 def resolve_voices_for_provider(
     provider: str,
     cfg: Settings | None = None,
@@ -167,6 +211,8 @@ class KokoroTTSProvider:
         self._lock = threading.RLock()
         self._kokoro: Any = None
         self._session: Any = None
+        self._cpu_fallback_kokoro: Any = None
+        self._cpu_fallback_session: Any = None
         self.runtime_device = "cpu"
         self._local_sem: asyncio.Semaphore | None = None
         self._local_sem_loop: asyncio.AbstractEventLoop | None = None
@@ -244,6 +290,78 @@ class KokoroTTSProvider:
             v_path = self._resolve_single_asset(self.voices_path, self.voices_filename)
             return m_path, v_path
 
+    def _create_kokoro_session(self, *, force_cpu: bool = False) -> tuple[Any, Any, str]:
+        import onnxruntime as ort  # type: ignore[import]
+        from kokoro_onnx import Kokoro  # type: ignore[import]
+
+        m_path, v_path = self._resolve_model_files()
+
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+
+        available_providers = ort.get_available_providers()
+        use_cuda = (
+            not force_cpu
+            and (
+                self.device == "cuda"
+                or (self.device == "auto" and "CUDAExecutionProvider" in available_providers)
+            )
+            and "CUDAExecutionProvider" in available_providers
+        )
+
+        if use_cuda:
+            providers: list[Any] = [
+                (
+                    "CUDAExecutionProvider",
+                    {
+                        "device_id": 0,
+                        "gpu_mem_limit": self.gpu_mem_limit_mb * 1024 * 1024,
+                        "arena_extend_strategy": "kSameAsRequested",
+                        "cudnn_conv_algo_search": "HEURISTIC",
+                        "do_copy_in_default_stream": True,
+                    },
+                ),
+                "CPUExecutionProvider",
+            ]
+        else:
+            opts.intra_op_num_threads = self.cpu_threads
+            opts.inter_op_num_threads = 1
+            providers = ["CPUExecutionProvider"]
+
+        log.info(
+            "kokoro_tts.loading",
+            model_id=self.model_id,
+            filename=self.model_filename,
+            requested_device="cuda" if use_cuda else "cpu",
+            available_providers=available_providers,
+        )
+        session = ort.InferenceSession(m_path, sess_options=opts, providers=providers)
+        active_providers = (
+            session.get_providers()
+            if hasattr(session, "get_providers")
+            and isinstance(session.get_providers(), (list, tuple, set))
+            else None
+        )
+        if active_providers is not None:
+            resolved_device = "cuda" if "CUDAExecutionProvider" in active_providers else "cpu"
+        else:
+            resolved_device = "cuda" if use_cuda else "cpu"
+
+        if hasattr(Kokoro, "from_session"):
+            kokoro = Kokoro.from_session(session, v_path)
+        else:
+            kokoro = Kokoro(m_path, v_path)
+
+        return kokoro, session, resolved_device
+
+    @staticmethod
+    def _is_cuda_oom_error(exc: Exception) -> bool:
+        err_msg = f"{exc!s}".lower()
+        return any(
+            marker in err_msg
+            for marker in ("bfc_arena", "available memory", "cuda", "allocate")
+        )
+
     def _load_model(self) -> Any:
         if self._kokoro is not None:
             return self._kokoro
@@ -252,68 +370,35 @@ class KokoroTTSProvider:
             if self._kokoro is not None:
                 return self._kokoro
 
-            import onnxruntime as ort  # type: ignore[import]
-            from kokoro_onnx import Kokoro  # type: ignore[import]
-
-            m_path, v_path = self._resolve_model_files()
-
-            opts = ort.SessionOptions()
-            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-
-            available_providers = ort.get_available_providers()
-            use_cuda = (
-                self.device == "cuda"
-                or (self.device == "auto" and "CUDAExecutionProvider" in available_providers)
-            ) and "CUDAExecutionProvider" in available_providers
-
-            if use_cuda:
-                providers: list[Any] = [
-                    (
-                        "CUDAExecutionProvider",
-                        {
-                            "device_id": 0,
-                            "gpu_mem_limit": self.gpu_mem_limit_mb * 1024 * 1024,
-                            "cudnn_conv_algo_search": "HEURISTIC",
-                            "do_copy_in_default_stream": True,
-                        },
-                    ),
-                    "CPUExecutionProvider",
-                ]
-            else:
-                opts.intra_op_num_threads = self.cpu_threads
-                opts.inter_op_num_threads = 1
-                providers = ["CPUExecutionProvider"]
-
-            log.info(
-                "kokoro_tts.loading",
-                model_id=self.model_id,
-                filename=self.model_filename,
-                requested_device="cuda" if use_cuda else "cpu",
-                available_providers=available_providers,
-            )
-            session = ort.InferenceSession(m_path, sess_options=opts, providers=providers)
-            active_providers = (
-                session.get_providers()
-                if hasattr(session, "get_providers")
-                and isinstance(session.get_providers(), (list, tuple, set))
-                else None
-            )
-            if active_providers is not None:
-                self.runtime_device = (
-                    "cuda" if "CUDAExecutionProvider" in active_providers else "cpu"
+            try:
+                kokoro, session, resolved_device = self._create_kokoro_session(force_cpu=False)
+            except Exception as exc:
+                if self.device not in ("cuda", "auto") or not self._is_cuda_oom_error(exc):
+                    raise
+                log.warning(
+                    "kokoro_tts.cuda_init_oom_fallback_to_cpu",
+                    error=str(exc).splitlines()[0],
                 )
-            else:
-                self.runtime_device = "cuda" if use_cuda else "cpu"
+                kokoro, session, resolved_device = self._create_kokoro_session(force_cpu=True)
 
-            if hasattr(Kokoro, "from_session"):
-                kokoro = Kokoro.from_session(session, v_path)
-            else:
-                kokoro = Kokoro(m_path, v_path)
-
-            self._session = session
             self._kokoro = kokoro
+            self._session = session
+            self.runtime_device = resolved_device
             log.info("kokoro_tts.loaded", runtime_device=self.runtime_device)
             return self._kokoro
+
+    def _load_cpu_fallback(self) -> Any:
+        with self._lock:
+            if self._cpu_fallback_kokoro is not None:
+                return self._cpu_fallback_kokoro
+            kokoro, session, _ = self._create_kokoro_session(force_cpu=True)
+            self._cpu_fallback_kokoro = kokoro
+            self._cpu_fallback_session = session
+            self._kokoro = kokoro
+            self._session = session
+            self.runtime_device = "cpu"
+            log.info("kokoro_tts.cpu_fallback_loaded")
+            return kokoro
 
     async def prepare(self) -> None:
         """Warm up the ONNX model once before concurrent turn synthesis."""
@@ -332,12 +417,34 @@ class KokoroTTSProvider:
         return self._local_sem
 
     def _sync_create_wav(self, text: str, voice: str, speed: float) -> bytes:
+        import numpy as np
         import soundfile as sf  # type: ignore[import]
 
         kokoro = self._load_model()
-        samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
+        chunks = _split_text_for_tts(text, max_chars=220) or [text]
+        parts: list[Any] = []
+        sample_rate = 24000
+
+        for chunk in chunks:
+            try:
+                samples, sr = kokoro.create(chunk, voice=voice, speed=speed, lang="en-us")
+            except Exception as exc:
+                if self.runtime_device != "cuda" or not self._is_cuda_oom_error(exc):
+                    raise
+                log.warning(
+                    "kokoro_tts.cuda_oom_fallback_to_cpu",
+                    chunk_chars=len(chunk),
+                    error=str(exc).splitlines()[0],
+                )
+                kokoro = self._load_cpu_fallback()
+                samples, sr = kokoro.create(chunk, voice=voice, speed=speed, lang="en-us")
+
+            sample_rate = int(sr)
+            parts.append(samples)
+
+        combined = parts[0] if len(parts) == 1 else np.concatenate(parts)
         buf = io.BytesIO()
-        sf.write(buf, samples, sample_rate, format="WAV")
+        sf.write(buf, combined, sample_rate, format="WAV")
         return buf.getvalue()
 
     async def synthesize(
@@ -360,6 +467,8 @@ class KokoroTTSProvider:
         with self._lock:
             self._kokoro = None
             self._session = None
+            self._cpu_fallback_kokoro = None
+            self._cpu_fallback_session = None
         gc.collect()
         try:
             import torch

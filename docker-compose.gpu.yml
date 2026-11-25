@@ -16,6 +16,7 @@ services:
     image: notebook-clone/worker-ml:gpu
     environment:
       PADDLE_USE_GPU: "1"
+      FLAGS_fraction_of_gpu_memory_to_use: ${FLAGS_fraction_of_gpu_memory_to_use:-0.35}
       CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-0}
       TTS_GPU_ENABLED: "true"
       TTS_DEVICE: "cuda"
@@ -23,7 +24,7 @@ services:
       TTS_LOCAL_GPU_CONCURRENCY: ${TTS_LOCAL_GPU_CONCURRENCY:-1}
       TTS_UNLOAD_AFTER_TASK: "true"
       KOKORO_MODEL_FILENAME: ${KOKORO_GPU_MODEL_FILENAME:-kokoro-v1.0.onnx}
-    command: celery -A worker.celery_app worker --loglevel=info --queues=ingest_ocr_gpu,studio_tts_gpu --concurrency=1 --max-tasks-per-child=50
+    command: celery -A worker.celery_app worker --loglevel=info --queues=ingest_ocr_gpu,studio_tts_gpu --concurrency=1 --max-tasks-per-child=1
     deploy:
       resources:
         reservations:

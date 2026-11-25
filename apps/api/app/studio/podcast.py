@@ -207,7 +207,13 @@ class PodcastDialogueReducer:
 
             provider = settings.PODCAST_LLM_PROVIDER or settings.LLM_PROVIDER
             model = settings.PODCAST_LLM_MODEL or settings.LLM_MODEL
-            self._gateway = LLMGateway(provider=provider, model=model)  # type: ignore[arg-type]
+            # Podcast dialogue JSON generation with reasoning models can exceed 60s
+            timeout = max(float(settings.LLM_TIMEOUT_SECONDS), 240.0)
+            self._gateway = LLMGateway(
+                provider=provider,  # type: ignore[arg-type]
+                model=model,
+                timeout_seconds=timeout,
+            )
         return self._gateway
 
     def _build_context(
@@ -447,7 +453,7 @@ class PodcastDialogueReducer:
             if isinstance(revised, dict) and isinstance(revised.get("script"), list):
                 return revised
         except Exception as exc:
-            log.warning("podcast_dialogue.revision_failed", reason=str(exc))
+            log.warning("podcast_dialogue.revision_failed", reason=f"{type(exc).__name__}: {exc}")
         return None
 
     def _generate_fallback(
@@ -775,7 +781,7 @@ class PodcastDialogueReducer:
         except Exception as exc:
             log.warning(
                 "podcast_dialogue.fallback",
-                reason=str(exc),
+                reason=f"{type(exc).__name__}: {exc or repr(exc)}",
                 source_count=len(sources),
             )
             return self._generate_fallback(

@@ -387,11 +387,98 @@ def test_kokoro_provider_selects_cpu_vs_cuda_providers(monkeypatch: pytest.Monke
     cuda_entry = captured_sessions[-1][0][0]
     assert cuda_entry[0] == "CUDAExecutionProvider"
     assert cuda_entry[1]["gpu_mem_limit"] == 1024 * 1024 * 1024
+    assert cuda_entry[1]["arena_extend_strategy"] == "kSameAsRequested"
     assert cuda_entry[1]["cudnn_conv_algo_search"] == "HEURISTIC"
 
     gpu_provider.unload()
     assert gpu_provider._kokoro is None
     assert gpu_provider._session is None
+
+
+@pytest.mark.asyncio
+async def test_kokoro_chunks_long_turns_and_falls_back_to_cpu_on_cuda_oom(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+):
+    import numpy as np
+    from app.studio.tts import _split_text_for_tts
+
+    long_text = " ".join(
+        [
+            "Coastal aquifers experience salinization under rising sea levels."
+            for _ in range(8)
+        ]
+    )
+    chunks = _split_text_for_tts(long_text, max_chars=220)
+    assert len(chunks) >= 3
+    assert all(len(c) <= 220 for c in chunks)
+
+    model_file = tmp_path / "kokoro.onnx"
+    voices_file = tmp_path / "voices.bin"
+    model_file.write_bytes(b"onnx")
+    voices_file.write_bytes(b"voices")
+
+    class _FakeSessionOpts:
+        def __init__(self) -> None:
+            self.graph_optimization_level = None
+            self.intra_op_num_threads = None
+            self.inter_op_num_threads = None
+
+    class _FakeOrtSession:
+        def __init__(self, providers):
+            self._providers = [p[0] if isinstance(p, tuple) else p for p in (providers or [])]
+
+        def get_providers(self):
+            return ["CUDAExecutionProvider"] if "CUDAExecutionProvider" in self._providers else ["CPUExecutionProvider"]
+
+    class _FakeKokoroInstance:
+        def __init__(self, is_cuda: bool) -> None:
+            self.is_cuda = is_cuda
+
+        def create(self, text, *, voice, speed=1.0, lang="en-us"):
+            if self.is_cuda:
+                raise RuntimeError(
+                    "/onnxruntime_src/onnxruntime/core/framework/bfc_arena.cc:358 "
+                    "Available memory of 0 is smaller than requested bytes of 53391872"
+                )
+            return np.zeros(1200, dtype=np.float32), 24000
+
+    class _FakeKokoroCls:
+        @staticmethod
+        def from_session(session, v_path):
+            return _FakeKokoroInstance("CUDAExecutionProvider" in session.get_providers())
+
+    fake_ort = types.SimpleNamespace(
+        SessionOptions=_FakeSessionOpts,
+        GraphOptimizationLevel=types.SimpleNamespace(ORT_ENABLE_ALL=99),
+        get_available_providers=lambda: ["CUDAExecutionProvider", "CPUExecutionProvider"],
+        InferenceSession=lambda p, sess_options=None, providers=None: _FakeOrtSession(providers),
+    )
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", types.SimpleNamespace(Kokoro=_FakeKokoroCls))
+
+    def _fake_sf_write(buf, samples, sr, format="WAV"):
+        import wave
+
+        pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype(np.int16)
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(int(sr))
+            wf.writeframes(pcm.tobytes())
+
+    monkeypatch.setitem(sys.modules, "soundfile", types.SimpleNamespace(write=_fake_sf_write))
+
+    provider = KokoroTTSProvider(
+        model_path=str(model_file),
+        voices_path=str(voices_file),
+        device="cuda",
+        gpu_mem_limit_mb=1024,
+    )
+    wav_bytes, fmt = await provider.synthesize(long_text, voice="am_michael")
+    assert fmt == "wav"
+    assert wav_bytes.startswith(b"RIFF")
+    assert provider.runtime_device == "cpu"
 
 
 def test_kokoro_provider_resolves_and_caches_release_assets(
