@@ -10,7 +10,7 @@
 [![pgvector](https://img.shields.io/badge/pgvector-0.8-blue)](https://github.com/pgvector/pgvector)
 [![Celery 5](https://img.shields.io/badge/Celery-5.4-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
 [![Redis 7](https://img.shields.io/badge/Redis-7.2-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![Tests](https://img.shields.io/badge/Tests-307%20Total-brightgreen)](./README.md)
+[![Tests](https://img.shields.io/badge/Tests-308%20Total-brightgreen)](./README.md)
 
 A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, two-stage Celery chord orchestration, precomputed ~400-token `map_summary` generation for Studio Map-Reduce artifact synthesis, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, version-aware Redis query caching, sentence-level streaming citation verification, a reactive multi-format viewer with character-span highlighting and media playback seeking, and a two-host **Podcast Studio** (Kokoro-82M CPU/CUDA GPU + cloud TTS engines, FFmpeg `-16 LUFS` mixing, Chat-to-Audio commands, and a 60fps synchronized transcript player).
 
@@ -320,7 +320,7 @@ curl -f http://localhost:8000/health/ready
 
 ## Running the Automated Test Suite
 
-The repository defines **307 automated tests** across the API Gateway (`179`), Celery Worker Suite (`114`), and Web Frontend (`14`).
+The repository defines **308 automated tests** across the API Gateway (`179`), Celery Worker Suite (`115`), and Web Frontend (`14`).
 
 ### 1. Run API Gateway, Podcast Pipeline & Chat Cache Tests
 ```bash
@@ -348,7 +348,7 @@ FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest \
 docker compose -f docker-compose.gpu.yml up -d
 ```
 
-### 4. Run Worker Ingestion & Studio Reducer Tests (114 tests in worker runtime)
+### 4. Run Worker Ingestion & Studio Reducer Tests (115 tests in worker runtime)
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests -v
