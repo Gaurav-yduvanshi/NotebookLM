@@ -61,7 +61,13 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     "structlog>=24.1" \
     "opentelemetry-api>=1.25" \
     "opentelemetry-sdk>=1.25" \
-    "python-magic>=0.4"
+    "python-magic>=0.4" \
+    "httpx>=0.27" \
+    # Studio Podcast TTS GPU (CUDA 12 ONNX Runtime matches nvidia/cuda:12.4.1 base)
+    "onnxruntime-gpu>=1.20.1,<1.25" \
+    "kokoro-onnx>=0.4" \
+    "soundfile>=0.12" \
+    "edge-tts>=7.0"
 
 # ── Stage 2: Runtime ─────────────────────────────────────────────────────────
 FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04 AS runtime
@@ -79,7 +85,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3.12 python3.12-venv \
     libpq5 libgomp1 libmagic1 \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin \
-    ffmpeg \
+    ffmpeg espeak-ng libsndfile1 \
     && curl -sS https://bootstrap.pypa.io/get-pip.py | python3.12 \
     && ln -sf /usr/bin/python3.12 /usr/bin/python3 \
     && ln -sf /usr/bin/python3.12 /usr/bin/python \
@@ -88,6 +94,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /wheels /wheels
 RUN --mount=type=cache,target=/root/.cache/pip \
     python3.12 -m pip install --no-index --find-links=/wheels /wheels/*.whl && \
+    python3.12 -m pip uninstall -y onnxruntime || true && \
+    python3.12 -m pip install --no-index --no-deps --force-reinstall /wheels/onnxruntime_gpu-*.whl && \
     rm -rf /wheels
 
 WORKDIR /app

@@ -67,6 +67,10 @@ app.conf.update(
             "exchange": "studio_tts",
             "routing_key": "studio_tts",
         },
+        "studio_tts_gpu": {
+            "exchange": "studio_tts_gpu",
+            "routing_key": "studio_tts_gpu",
+        },
     },
     # Worker prefetch: 1 for heavy GPU tasks to avoid starving other workers
     worker_prefetch_multiplier=1,

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --test components/chat/__tests__/*.test.mjs"
+    "test": "node --test components/chat/__tests__/*.test.mjs hooks/__tests__/*.test.mjs"
   },
   "dependencies": {
     "@streamdown/cjk": "^1.0.5",

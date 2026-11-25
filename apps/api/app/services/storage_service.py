@@ -101,6 +101,31 @@ class StorageService:
             ExpiresIn=expires,
         )
 
+    def put_bytes(
+        self,
+        key: str,
+        data: bytes,
+        content_type: str,
+        bucket: str | None = None,
+    ) -> str:
+        """Upload raw bytes (e.g., synthesized podcast MP3) to S3/MinIO."""
+        bucket_name = bucket or settings.S3_BUCKET_UPLOADS
+        self.ensure_bucket_exists(bucket=bucket_name)
+        self.client.put_object(
+            Bucket=bucket_name,
+            Key=key,
+            Body=data,
+            ContentType=content_type,
+        )
+        log.info(
+            "s3_object_uploaded",
+            bucket=bucket_name,
+            key=key,
+            size_bytes=len(data),
+            content_type=content_type,
+        )
+        return key
+
     def delete_object(self, key: str, bucket: str | None = None) -> bool:
         """Delete an object from S3."""
         bucket_name = bucket or settings.S3_BUCKET_UPLOADS

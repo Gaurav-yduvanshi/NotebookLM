@@ -55,16 +55,20 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     "opentelemetry-sdk>=1.25" \
     # Hashlib is stdlib; sha256 needs no extra dep
     "python-magic>=0.4" \
-    "pgvector>=0.3"
+    "pgvector>=0.3" \
+    # Studio Podcast TTS (Day 19 - CPU INT8 Kokoro + Edge Neural)
+    "kokoro-onnx>=0.4" \
+    "soundfile>=0.12" \
+    "edge-tts>=7.0"
 
 # ── Stage 2: Runtime ─────────────────────────────────────────────────────────
 FROM python:3.12-slim AS runtime
 
 WORKDIR /app
 
-# FFmpeg for audio mixing (Week 4) — included here so worker-io handles TTS stitching
+# FFmpeg for audio mixing + espeak-ng/libsndfile1 for Kokoro TTS
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 libmagic1 ffmpeg curl \
+    libpq5 libmagic1 ffmpeg curl espeak-ng libsndfile1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /wheels /wheels

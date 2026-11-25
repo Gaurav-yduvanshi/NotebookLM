@@ -4,16 +4,19 @@ apps/api/app/routers/artifacts.py
 Studio Artifact endpoints:
 - POST /notebooks/{id}/artifacts : Trigger Studio generation or Audio Overview
 - GET  /notebooks/{id}/artifacts : List artifacts for a notebook
+- GET  /artifacts/tts-models     : Discover available TTS models & compute mode
 - GET  /artifacts/{id}           : Poll artifact status, structured content, or audio URL
 - DELETE /artifacts/{id}         : Delete an artifact
 """
 from __future__ import annotations
 
 import uuid
+
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-import structlog
 
+from app.core.config import settings
 from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.models.orm import User
@@ -22,13 +25,16 @@ from app.models.schemas import (
     ArtifactCreateResponse,
     ArtifactOut,
     DeleteResponse,
+    TTSModelOption,
 )
 from app.services.artifact_service import (
     create_notebook_artifact,
     delete_artifact,
     get_artifact,
     list_notebook_artifacts,
+    serialize_artifact,
 )
+from app.studio.tts import list_available_tts_models
 
 log = structlog.get_logger(__name__)
 
@@ -55,7 +61,7 @@ async def trigger_artifact_generation(
 ) -> ArtifactCreateResponse:
     """
     Initiate Reduce-phase Studio generation across selected sources.
-    Dispatches generation task to Celery worker on studio_tts queue.
+    Dispatches generation task to Celery worker (`studio_tts` or `studio_tts_gpu`).
     """
     return await create_notebook_artifact(
         db=db,
@@ -63,6 +69,7 @@ async def trigger_artifact_generation(
         user_id=current_user.id,
         kind=body.kind,
         source_ids=body.source_ids or None,
+        options=body.options,
     )
 
 
@@ -82,10 +89,22 @@ async def list_artifacts(
         notebook_id=id,
         user_id=current_user.id,
     )
-    return [ArtifactOut.model_validate(art) for art in artifacts]
+    return [serialize_artifact(art) for art in artifacts]
 
 
 # ── Top-Level Artifact Routes ────────────────────────────────────────────────
+
+@artifacts_router.get(
+    "/tts-models",
+    response_model=list[TTSModelOption],
+    summary="List available TTS models and compute modes for Audio Overview generation",
+)
+async def get_tts_models(
+    current_user: User = Depends(get_current_user),
+) -> list[TTSModelOption]:
+    """Return selectable TTS providers, availability flags, and active runtime info."""
+    return list_available_tts_models(settings)
+
 
 @artifacts_router.get(
     "/{id}",
@@ -107,7 +126,7 @@ async def poll_artifact(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Artifact not found",
         )
-    return ArtifactOut.model_validate(artifact)
+    return serialize_artifact(artifact)
 
 
 @artifacts_router.delete(

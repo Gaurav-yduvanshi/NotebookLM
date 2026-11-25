@@ -4,6 +4,11 @@ include:
   - docker-compose.yml
 
 services:
+  api:
+    environment:
+      TTS_GPU_ENABLED: "true"
+      TTS_DEVICE: "cuda"
+
   worker-ml:
     build:
       context: .
@@ -12,6 +17,13 @@ services:
     environment:
       PADDLE_USE_GPU: "1"
       CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-0}
+      TTS_GPU_ENABLED: "true"
+      TTS_DEVICE: "cuda"
+      TTS_GPU_MEM_LIMIT_MB: ${TTS_GPU_MEM_LIMIT_MB:-1024}
+      TTS_LOCAL_GPU_CONCURRENCY: ${TTS_LOCAL_GPU_CONCURRENCY:-1}
+      TTS_UNLOAD_AFTER_TASK: "true"
+      KOKORO_MODEL_FILENAME: ${KOKORO_GPU_MODEL_FILENAME:-kokoro-v1.0.onnx}
+    command: celery -A worker.celery_app worker --loglevel=info --queues=ingest_ocr_gpu,studio_tts_gpu --concurrency=1 --max-tasks-per-child=50
     deploy:
       resources:
         reservations:
@@ -19,4 +31,3 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-

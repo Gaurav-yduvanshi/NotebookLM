@@ -556,3 +556,117 @@ async def test_direct_timeline_generation(
     assert len(out.content["events"]) == 1
     assert out.content["events"][0]["date"] == "1994"
     assert out.content["events"][0]["significance"] is not None
+
+
+@pytest.mark.asyncio
+async def test_tts_models_discovery_and_queue_routing(
+    client: AsyncClient,
+    auth_headers: dict[str, str],
+    user_a_notebook_with_source: tuple[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from unittest.mock import MagicMock, patch
+    from app.core.config import settings
+    from app.services.artifact_service import resolve_artifact_queue
+
+    # 1. Discover TTS models
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "TTS_GPU_ENABLED", False)
+    models_resp = await client.get("/artifacts/tts-models", headers=auth_headers)
+    assert models_resp.status_code == 200
+    models = models_resp.json()
+    by_provider = {m["provider"]: m for m in models}
+    assert by_provider["kokoro"]["is_default"] is True
+    assert by_provider["kokoro"]["available"] is True
+    assert by_provider["edge"]["available"] is True
+    assert by_provider["openai"]["available"] is False
+
+    # 2. Queue routing: CPU vs GPU mode
+    assert resolve_artifact_queue("audio", "kokoro") == "studio_tts"
+    monkeypatch.setattr(settings, "TTS_GPU_ENABLED", True)
+    assert resolve_artifact_queue("audio", "kokoro") == "studio_tts_gpu"
+    assert resolve_artifact_queue("audio", "edge") == "studio_tts"
+
+    nb_id, src_id = user_a_notebook_with_source
+
+    # 3. Reject unconfigured OpenAI provider upfront with HTTP 400
+    bad_resp = await client.post(
+        f"/notebooks/{nb_id}/artifacts",
+        headers=auth_headers,
+        json={
+            "kind": "audio",
+            "source_ids": [src_id],
+            "options": {"tts_provider": "openai"},
+        },
+    )
+    assert bad_resp.status_code == 400
+    assert "OPENAI_API_KEY" in bad_resp.json()["detail"]
+
+    # 4. Trigger Kokoro in GPU mode -> dispatches to studio_tts_gpu with options
+    mock_celery = MagicMock()
+    with patch("celery.Celery", return_value=mock_celery):
+        ok_resp = await client.post(
+            f"/notebooks/{nb_id}/artifacts",
+            headers=auth_headers,
+            json={
+                "kind": "audio",
+                "source_ids": [src_id],
+                "options": {
+                    "tts_provider": "kokoro",
+                    "target_duration_minutes": 4.0,
+                    "custom_instructions": "Focus on quantum gates",
+                },
+            },
+        )
+    assert ok_resp.status_code == 201
+    mock_celery.send_task.assert_called_once()
+    call_kwargs = mock_celery.send_task.call_args.kwargs
+    assert call_kwargs["queue"] == "studio_tts_gpu"
+    assert call_kwargs["kwargs"]["options"]["custom_instructions"] == "Focus on quantum gates"
+
+
+@pytest.mark.asyncio
+async def test_audio_artifact_presigns_url_and_cleans_s3_on_delete(
+    client: AsyncClient,
+    auth_headers: dict[str, str],
+    user_a_notebook_with_source: tuple[str, str],
+    db_session: AsyncSession,
+):
+    from unittest.mock import patch
+    from sqlalchemy import update as sa_update
+    from app.models.orm import Artifact
+
+    nb_id, src_id = user_a_notebook_with_source
+    create_resp = await client.post(
+        f"/notebooks/{nb_id}/artifacts",
+        headers=auth_headers,
+        json={"kind": "audio", "source_ids": [src_id]},
+    )
+    assert create_resp.status_code == 201
+    art_id = create_resp.json()["artifact_id"]
+
+    audio_key = f"podcasts/{nb_id}/{art_id}.mp3"
+    await db_session.execute(
+        sa_update(Artifact)
+        .where(Artifact.id == uuid.UUID(art_id))
+        .values(status="ready", audio_key=audio_key)
+    )
+    await db_session.commit()
+
+    with patch(
+        "app.services.artifact_service.storage_service.generate_presigned_view_url",
+        return_value="http://minio.local/notebook-audio/signed.mp3",
+    ) as mock_presign:
+        poll_resp = await client.get(f"/artifacts/{art_id}", headers=auth_headers)
+    assert poll_resp.status_code == 200
+    assert poll_resp.json()["audio_url"] == "http://minio.local/notebook-audio/signed.mp3"
+    mock_presign.assert_called_once()
+
+    with patch(
+        "app.services.artifact_service.storage_service.delete_object",
+        return_value=True,
+    ) as mock_del:
+        del_resp = await client.delete(f"/artifacts/{art_id}", headers=auth_headers)
+    assert del_resp.status_code == 200
+    mock_del.assert_called_once_with(audio_key, bucket="notebook-audio")
+

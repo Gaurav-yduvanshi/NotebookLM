@@ -3,6 +3,13 @@ worker/studio/reducers.py
 =========================
 Re-exports Studio reducers and schemas from app.studio.reducers.
 """
+from app.studio.podcast import (
+    DialogueTurn,
+    PodcastArtifact,
+    PodcastDialogueReducer,
+    PodcastHostProfile,
+    ProsodyHint,
+)
 from app.studio.reducers import (
     ExecutiveSummaryArtifact,
     ExecutiveSummaryReducer,
@@ -44,6 +51,11 @@ __all__ = [
     "TimelineEra",
     "TimelineEvent",
     "TimelineReducer",
+    "DialogueTurn",
+    "PodcastArtifact",
+    "PodcastDialogueReducer",
+    "PodcastHostProfile",
+    "ProsodyHint",
     "_clean_json_text",
     "_extract_source_info",
     "count_tokens",

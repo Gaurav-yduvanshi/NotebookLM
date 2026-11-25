@@ -10,9 +10,9 @@
 [![pgvector](https://img.shields.io/badge/pgvector-0.8-blue)](https://github.com/pgvector/pgvector)
 [![Celery 5](https://img.shields.io/badge/Celery-5.4-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
 [![Redis 7](https://img.shields.io/badge/Redis-7.2-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![Tests](https://img.shields.io/badge/Tests-282%20Passed-brightgreen)](./README.md)
+[![Tests](https://img.shields.io/badge/Tests-307%20Total-brightgreen)](./README.md)
 
-A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, two-stage Celery chord orchestration, precomputed ~400-token `map_summary` generation for Studio Map-Reduce artifact synthesis, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, sentence-level streaming citation verification, a reactive multi-format viewer supporting character-span text highlighting and second-level media playback seeking, and a two-host podcast studio.
+A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, two-stage Celery chord orchestration, precomputed ~400-token `map_summary` generation for Studio Map-Reduce artifact synthesis, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, version-aware Redis query caching, sentence-level streaming citation verification, a reactive multi-format viewer with character-span highlighting and media playback seeking, and a two-host **Podcast Studio** (Kokoro-82M CPU/CUDA GPU + cloud TTS engines, FFmpeg `-16 LUFS` mixing, Chat-to-Audio commands, and a 60fps synchronized transcript player).
 
 ---
 
@@ -25,30 +25,30 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
                                   └───────────────┬───────────────┘
                                                   │ HTTP / SSE
                                                   ▼
-                                  ┌───────────────────────────────┐
-                                  │      FastAPI API Gateway      │
-                                  │  - Argon2id & JWT Auth        │
-                                  │  - Socket-Level SSRF Guard    │
-                                  │  - Hybrid RAG & Query Rewrite │
-                                  │  - Sentence Citation Verifier │
-                                  │  - Canonical Content Delivery │
-                                  └───────┬───────────────┬───────┘
-                                          │               │
-                     Direct Presigned S3  │               │ Redis Stream SSE
-                     Uploads & Ingestion  │               │ Ingestion Progress
-                                          ▼               ▼
-                 ┌──────────────────────────────────────────────────┐
-                 │                Celery Worker Fleet               │
-                 │                                                  │
-                 │   [ingest_io Queue]         [worker-ml Queue]    │
-                 │   - PyMuPDF / Rotation      - PaddleOCR GPU/CPU  │
-                 │   - python-docx Interleave  - faster-whisper INT8│
-                 │   - python-pptx Slides      - OpenAI Fallback    │
-                 │   - Trafilatura Web / SSRF  - Cross-Encoders     │
-                 │   - YouTube Captions API                         │
-                 │   - Two-Stage Chords                             │
-                 │   - Precomputed map_summary                      │
-                 └───────────────┬──────────────────┬───────────────┘
+│                                   ┌───────────────────────────────┐
+│                                   │      FastAPI API Gateway      │
+│                                   │  - Argon2id & JWT Auth        │
+│                                   │  - Socket-Level SSRF Guard    │
+│                                   │  - Hybrid RAG & Redis QCache  │
+│                                   │  - Chat-to-Audio Command Rule │
+│                                   │  - Sentence Citation Verifier │
+│                                   │  - Presigned S3 Audio & Docs  │
+│                                   └───────┬───────────────┬───────┘
+│                                           │               │
+│                      studio_tts /         │               │ Redis Query Cache &
+│                      ingest_io            │               │ Stream SSE Events
+│                                           ▼               ▼
+│                 ┌──────────────────────────────────────────────────┐
+│                 │                Celery Worker Fleet               │
+│                 │                                                  │
+│                 │   [ingest_io / studio_tts] [worker-ml GPU]       │
+│                 │   - PyMuPDF / DOCX / PPTX  - PaddleOCR GPU/CPU   │
+│                 │   - Trafilatura / YouTube  - faster-whisper INT8 │
+│                 │   - Two-Stage Chords       - Kokoro CUDA (ORT12) │
+│                 │   - Studio Map-Reduce                            │
+│                 │   - Kokoro INT8 / Edge TTS                       │
+│                 │   - FFmpeg -16 LUFS Mixer                        │
+│                 └───────────────┬──────────────────┬───────────────┘
                                  │                  │
                  Relational Data │                  │ Dense Embeddings
                  & Full-Text FTS │                  │ & Cosine Scan
@@ -81,7 +81,9 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | **Map-Reduce Summarizer** | `SourceSummarizer`, `LLMGateway` (NVIDIA/OpenAI/Ollama) | Precomputed 400-token structured summaries on source finalization for sub-second Studio synthesis |
 | **Embedding & Reranker** | BAAI/bge-m3, BAAI/bge-reranker-v2-m3 | Multilingual dense representation and cross-encoder relevance scoring |
 | **Multi-Format Viewer** | react-pdf, Dynamic Multi-Format Router | Normalized visual bboxes, character-span highlights, and auto-seek media playback |
-| **Audio Overview** | FFmpeg, asyncio.Semaphore | Two-host dialogue synthesis, -16 LUFS audio normalization |
+| **Audio Overview** | Kokoro-82M (`kokoro-onnx`), `edge-tts`, OpenAI, NVIDIA Magpie, FFmpeg 7.1.5 | Concurrent `Semaphore(5)` TTS (CPU INT8 & CUDA 12 GPU), `50ms` crossfade, `-16 LUFS` normalization, WPM EMA calibration |
+| **Synchronized Podcast Player** | Next.js `useAudioSync`, `PodcastPlayer.tsx` | 60fps `requestAnimationFrame` $O(\log N)$ binary-search turn highlighting, click-to-seek transcript, `1x–2x` speeds |
+| **RAG Query Cache** | Redis 7 (`RedisQueryCache`) | Version-scoped answer & verified-citation cache (`rag:qcache:{nb}:{ver}:{hash}`) with $O(1)$ source-mutation invalidation |
 
 ---
 
@@ -108,7 +110,8 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | **Week 4** | **Day 16** | Per-source `map_summary` generation in chord finalizer & 400-token PostgreSQL JSONB storage | ✅ Complete |
 | | **Day 17** | `POST /notebooks/{id}/artifacts` and structured Pydantic reducers for Executive Summary and FAQ | ✅ Complete |
 | | **Day 18** | Study Guide & Timeline reducers with source references & Next.js Studio panel UI | ✅ Complete |
-| | **Days 19–20** | Two-host dialogue generator, concurrent TTS synthesizer, audio mixer, and synchronized podcast player | ⏳ Upcoming |
+| | **Day 19** | Two-host dialogue generator (`140` WPM), `Semaphore(5)` Kokoro CPU/GPU + cloud TTS, FFmpeg `-16 LUFS` mixer | ✅ Complete |
+| | **Day 20** | 60fps synchronized Podcast Player UI, Studio model selector, Chat-to-Audio rule parser, and Redis query cache | ✅ Complete |
 | **Week 5** | **Days 21–25** | 100+ QA evaluation harness, token-bucket rate limiter, OpenTelemetry, container hardening | ⏳ Upcoming |
 
 ---
@@ -193,16 +196,35 @@ User selects sources & clicks a Studio reducer card (Summary, FAQ, Study Guide, 
 ### Studio Artifact Endpoints
 | Method | Route | Description |
 |---|---|---|
-| `POST` | `/notebooks/{id}/artifacts` | Trigger generation (`kind`: `"summary" \| "faq" \| "study_guide" \| "timeline" \| "audio"`, optional `source_ids`) |
-| `GET` | `/notebooks/{id}/artifacts` | List all artifacts generated for the notebook |
-| `GET` | `/artifacts/{id}` | Poll single artifact status, structured JSON content, and audio URL |
-| `DELETE` | `/artifacts/{id}` | Delete an artifact with strict tenant verification |
+| `GET` | `/artifacts/tts-models` | List configured TTS engines (`kokoro`, `edge`, `openai`, `nvidia`), runtime mode (`CPU INT8` / `CUDA GPU`), availability, and default voices |
+| `POST` | `/notebooks/{id}/artifacts` | Trigger generation (`kind`: `"summary" \| "faq" \| "study_guide" \| "timeline" \| "audio"`, optional `source_ids` & `options`) |
+| `GET` | `/notebooks/{id}/artifacts` | List all artifacts generated for the notebook (includes presigned `audio_url` for ready podcasts) |
+| `GET` | `/artifacts/{id}` | Poll single artifact status, structured JSON content, and presigned `audio_url` |
+| `DELETE` | `/artifacts/{id}` | Delete an artifact and clean up MinIO `notebook-audio` MP3 objects with strict tenant verification |
 
 ### Structured Reducer Models
 1. **`ExecutiveSummaryArtifact` (`kind="summary"`)**: `executive_overview`, `key_takeaways`, `themes`, `entities`, `source_attributions`, `token_count`.
 2. **`FAQArtifact` (`kind="faq"`)**: `overview`, `faqs` (question, answer, category, `source_titles`), `total_questions`, `source_attributions`, `token_count`.
 3. **`StudyGuideArtifact` (`kind="study_guide"`)**: `overview`, `glossary`, `core_concepts`, `quiz_questions` (interactive options, answer key, explanations), `essay_prompts`, `source_attributions`, `token_count`.
 4. **`TimelineArtifact` (`kind="timeline"`)**: `overview`, `eras`, `events` (date, title, description, significance, era, `source_titles`), `total_events`, `source_attributions`, `token_count`.
+5. **`PodcastArtifact` (`kind="audio"`)**: `title`, `overview`, `hosts`, `script` (`DialogueTurn` list with `start_sec`/`end_sec` timestamps & `prosody`), `target_duration_seconds`, `total_duration_seconds`, `word_count`, `measured_wpm`, `loudness_lufs`, `tts_provider`, `tts_model`, `runtime_device`, `applied_rules`.
+
+---
+
+## Two-Host Podcast Studio & Synchronized Player (Days 19–20)
+
+- **Calibrated Two-Host Script Generation (`apps/api/app/studio/podcast.py`):** Default `3–5` min episodes target **450–650 spoken words (`10–16` turns)** anchored at `140 WPM` and continuously adapted per provider via Redis EMA (`tts:calibration:wpm:{tts_provider}`). Strips SSML/citation brackets and enforces custom user rules & focused chunk excerpts.
+- **CPU & GPU TTS Synthesis (`apps/api/app/studio/tts.py`):**
+  - Default **`kokoro` (`Kokoro-82M`)** automatically downloads official `kokoro-onnx` `model-files-v1.0` assets (`kokoro-v1.0.int8.onnx` / `kokoro-v1.0.onnx` + `voices-v1.0.bin`) into `$HF_HOME/kokoro-onnx`.
+  - Runs on `worker-io` (`studio_tts` queue, CPU INT8, `intra_op_threads=2`) in `make up-cpu` mode or `worker-ml` (`studio_tts_gpu`, `--concurrency=1`, `CUDAExecutionProvider` via `onnxruntime-gpu<1.25` for CUDA 12.4, `gpu_mem_limit=1024MB`, `TTS_UNLOAD_AFTER_TASK=true`) in `make up-gpu` mode.
+  - Also supports `edge`, `openai`, `nvidia`, and `mock` backends behind `asyncio.Semaphore(5)` with isolated per-turn retries.
+- **FFmpeg Normalization & Alignment (`apps/api/app/studio/audio_mixer.py`):** Applies `50ms` triangular `acrossfade`, duration drift guards (`> ±25%` trim + `[0.94, 1.07]` `atempo`), two-pass `-16 LUFS` loudnorm to `192k` MP3, `ffprobe` duration alignment for per-turn timestamps, and MinIO `notebook-audio` upload.
+- **Chat-to-Audio Command & Synchronized Player:** Natural-language commands in `POST /notebooks/{id}/chat` (`AudioCommandParser`) extract provider/duration/style/rules, emit `event: artifact_created`, and open in the 60fps `PodcastPlayer.tsx` deck (`useAudioSync.ts` binary search across `start_sec`, click-to-seek transcript, search, `1x–2x` speed).
+
+## Version-Aware Redis Query Cache (Day 20)
+
+- **`RedisQueryCache` (`apps/api/app/rag/query_cache.py`):** Stores grounded assistant answers and verified citations under `rag:qcache:{notebook_id}:{notebook_version}:{query_hash}` (TTL `3600s`), replaying `stream_start`, `token`, `citation_verify`, and `done` (`cache_hit: true`, `cost_usd: 0.0`) cleanly while failing open when Redis is offline.
+- **Zero-Staleness $O(1)$ Invalidation:** Increments `notebooks.notebook_version` across source ingestion finalization, notebook edits, and source deletion (`delete_user_source()`).
 
 ---
 
@@ -298,21 +320,41 @@ curl -f http://localhost:8000/health/ready
 
 ## Running the Automated Test Suite
 
-The project includes **282 automated tests** across the API Gateway, Worker Ingestion Fleets, Studio Reducer Pipeline, and Web Frontend.
+The repository defines **307 automated tests** across the API Gateway (`179`), Celery Worker Suite (`114`), and Web Frontend (`14`).
 
-### 1. Run Complete Backend Test Suite (272 tests)
+### 1. Run API Gateway, Podcast Pipeline & Chat Cache Tests
 ```bash
 cd notebook-clone
-FAST_EMBEDDING_FALLBACK=1 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b .venv/bin/pytest apps/api/tests worker/tests -v
+FAST_EMBEDDING_FALLBACK=1 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b \
+  ../.venv/bin/pytest apps/api/tests worker/tests/test_podcast_pipeline.py \
+  --ignore=apps/api/tests/test_reranker.py -v
 ```
-*(Pass `LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b` if `.env` overrides `LLM_MODEL`, as `test_llm_gateway.py` asserts default settings.)*
+*(In environments without local `torch`, `test_reranker.py` runs inside API/ML images; similarly `test_docx_parser.py` in `worker/tests` uses `python-docx` installed inside worker images, and `test_ffmpeg_real_mix_and_lufs` runs against container FFmpeg in `worker-io`.)*
 
-### 2. Run Worker Ingestion & Studio Reducer Tests (102 tests)
+### 2. Run Day 19–20 Podcast, TTS, Chat Command & Query Cache Tests
+```bash
+cd notebook-clone
+FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest \
+  worker/tests/test_podcast_pipeline.py \
+  apps/api/tests/test_artifacts.py \
+  apps/api/tests/test_audio_command.py \
+  apps/api/tests/test_query_cache.py \
+  apps/api/tests/test_chat_sse.py -v
+```
+
+### 3. Verify Live Container CPU & GPU Audio Synthesis
+```bash
+# Verified inside notebook-worker-io (Kokoro INT8 CPU) & notebook-worker-ml (CUDA 12 ORT)
+docker compose -f docker-compose.gpu.yml up -d
+```
+
+### 4. Run Worker Ingestion & Studio Reducer Tests (114 tests in worker runtime)
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests -v
 ```
 Tests verify:
+- Two-host podcast script budgeting (`140` WPM calibration), `Semaphore(5)` TTS concurrency, isolated per-turn retries, Kokoro `model-files-v1.0` caching, CPU vs CUDA session selection, `50ms` crossfade timeline, `-16 LUFS` loudnorm parsing, Redis WPM EMA calibration, and Celery audio tasks (`test_podcast_pipeline.py`)
 - Executive Summary, FAQ, Study Guide, and Timeline Pydantic reducers, schema validation, NVIDIA token budget preservation, code-fence stripping, and extractive fallback (`test_reducers.py`)
 - Celery `generate_studio_artifact` state machine transitions (`queued` -> `running` -> `ready`) (`test_reducers.py`)
 - Per-source `map_summary` generation, bounded excerpts, NVIDIA token headroom, malformed rejection, and fallback (`test_summarizer.py`)
@@ -328,13 +370,11 @@ Tests verify:
 - Embedding batcher, cache hits, and deterministic vectors (`test_embedder.py`)
 - Redis Streams progress events (`test_events.py`)
 
-### 3. Run API Gateway & Studio Artifact Tests (170 tests)
-```bash
-cd notebook-clone
-FAST_EMBEDDING_FALLBACK=1 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b .venv/bin/pytest apps/api/tests -v
-```
+### 5. Run API Gateway & RAG Cache Tests (179 tests)
 Tests verify:
-- Studio Artifact endpoints `POST /notebooks/{id}/artifacts`, `GET /artifacts/{id}`, `GET /notebooks/{id}/artifacts`, and `DELETE /artifacts/{id}` across Summary, FAQ, Study Guide, and Timeline (`test_artifacts.py`)
+- Studio Artifact endpoints `POST /notebooks/{id}/artifacts`, `GET /artifacts/tts-models`, `GET /artifacts/{id}`, `GET /notebooks/{id}/artifacts`, and `DELETE /artifacts/{id}` across Summary, FAQ, Study Guide, Timeline, and Audio with queue routing (`test_artifacts.py`)
+- Natural-language Chat-to-Audio command detection, rule extraction, SSE `artifact_created` events, and unconfigured provider refusal (`test_audio_command.py`)
+- Version-aware `RedisQueryCache` key hashing, hit/miss SSE streaming, `delete_user_source` invalidation, and Redis fail-open handling (`test_query_cache.py`)
 - Tenant isolation across artifact generation, polling, listing, and deletion (`test_artifacts.py`)
 - Direct synchronous artifact synthesis with mock LLM gateway (`test_artifacts.py`)
 - Argon2id password hashing, JWT authentication, and token expiry (`test_auth.py`, `test_security.py`)
@@ -344,14 +384,14 @@ Tests verify:
 - Hybrid RAG retrieval (HNSW + BM25 + RRF) and cross-encoder reranking (`test_retrieval.py`, `test_reranker.py`)
 - Streaming SSE chat, XML-delimited prompts, and citation verification (`test_chat_sse.py`, `test_citation_verifier.py`)
 
-### 4. Run Frontend Web Tests (10 tests)
+### 6. Run Frontend Web Tests (14 tests) & Type Check
 ```bash
 cd notebook-clone/apps/web
-npm test
+npx tsc --noEmit && npm test
 ```
-Verifies Streamdown citation AST plugin, Shiki syntax highlighting, KaTeX math rendering, and 3-state citation badge lifecycle.
+Verifies Streamdown citation AST plugin, Shiki syntax highlighting, KaTeX math rendering, 3-state citation badge lifecycle, and `findActiveTurnIndex` binary-search / `formatAudioTime` audio sync utilities.
 
-### 5. Build Frontend Web Application
+### 7. Build Frontend Web Application
 ```bash
 cd notebook-clone/apps/web
 npm run build
@@ -379,12 +419,13 @@ Verifies Next.js 15 App Router compilation, static page generation, and strict T
 | `GET` | `/sources/{id}/events` | Resumable Redis Stream SSE progress stream (`Last-Event-ID`) | Bearer |
 | `GET` | `/sources/{id}/view-url` | Generate short-lived presigned GET URL for source viewing | Bearer |
 | `GET` | `/sources/{id}/content` | Retrieve canonical reconstructed text content & metadata | Bearer |
-| `POST` | `/notebooks/{id}/chat` | SSE streaming chat with citations and grounding verification | Bearer |
+| `POST` | `/notebooks/{id}/chat` | SSE streaming chat with query caching, Chat-to-Audio commands, and citation verification | Bearer |
 | `GET` | `/notebooks/{id}/messages` | Retrieve conversation history and persisted citation state | Bearer |
-| `POST` | `/notebooks/{id}/artifacts` | Create queued reduce-phase studio artifact (Summary, FAQ, Study Guide, Timeline) | Bearer |
-| `GET` | `/notebooks/{id}/artifacts` | List all studio artifacts generated for this notebook | Bearer |
-| `GET` | `/artifacts/{id}` | Poll studio artifact generation status and structured content JSON | Bearer |
-| `DELETE` | `/artifacts/{id}` | Permanently delete studio artifact | Bearer |
+| `GET` | `/artifacts/tts-models` | List available TTS engines (`kokoro`, `edge`, `openai`, `nvidia`) and voices | Bearer |
+| `POST` | `/notebooks/{id}/artifacts` | Create queued studio artifact (Summary, FAQ, Study Guide, Timeline, Audio Overview) | Bearer |
+| `GET` | `/notebooks/{id}/artifacts` | List all studio artifacts generated for this notebook (with presigned `audio_url`) | Bearer |
+| `GET` | `/artifacts/{id}` | Poll studio artifact status, structured JSON content, and presigned `audio_url` | Bearer |
+| `DELETE` | `/artifacts/{id}` | Permanently delete studio artifact and associated MinIO audio object | Bearer |
 
 ---
 
