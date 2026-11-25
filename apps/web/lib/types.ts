@@ -106,6 +106,8 @@ export interface ChatMessage {
   created_at?: string;
   citations?: Citation[];
   status?: MessageStatus;
+  artifact_id?: string;
+  artifact_kind?: ArtifactKind;
 }
 
 export interface CitationLocator {
@@ -271,6 +273,73 @@ export interface TimelineContent {
   token_count?: number;
 }
 
+export type TTSProviderName = "kokoro" | "openai" | "edge" | "nvidia" | "mock";
+
+export interface TTSModelOption {
+  provider: TTSProviderName;
+  model: string;
+  label: string;
+  description: string;
+  runtime: string;
+  available: boolean;
+  unavailable_reason?: string | null;
+  is_default: boolean;
+  voices: Record<string, string>;
+}
+
+export interface AudioGenerationOptions {
+  tts_provider?: TTSProviderName;
+  tts_model?: string;
+  target_duration_minutes?: number;
+  custom_instructions?: string;
+  style?: string;
+  rules?: string[];
+}
+
+export interface PodcastProsody {
+  pace: "slow" | "normal" | "fast";
+  tone: string;
+  pause_after_ms: number;
+}
+
+export interface DialogueTurn {
+  index: number;
+  speaker: "host_1" | "host_2";
+  speaker_name: string;
+  text: string;
+  prosody?: PodcastProsody;
+  start_sec: number;
+  end_sec: number;
+  duration_sec: number;
+  source_titles?: string[];
+}
+
+export interface PodcastHostProfile {
+  id: "host_1" | "host_2";
+  name: string;
+  role: string;
+  voice_id: string;
+}
+
+export interface PodcastContent {
+  title: string;
+  overview: string;
+  hosts: PodcastHostProfile[];
+  script: DialogueTurn[];
+  word_count?: number;
+  target_duration_seconds?: number;
+  total_duration_seconds: number;
+  target_wpm?: number;
+  measured_wpm?: number | null;
+  loudness_lufs?: number;
+  tts_provider?: string;
+  tts_model?: string;
+  runtime_device?: string;
+  applied_rules?: string[];
+  source_attributions?: SourceAttribution[];
+  token_count?: number;
+}
+
 export interface Artifact {
   id: string;
   notebook_id: string;
@@ -287,6 +356,7 @@ export interface Artifact {
 export interface ArtifactCreateRequest {
   kind: ArtifactKind;
   source_ids?: string[];
+  options?: AudioGenerationOptions;
 }
 
 export interface ArtifactCreateResponse {

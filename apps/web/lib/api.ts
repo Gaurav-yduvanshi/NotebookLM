@@ -8,6 +8,7 @@ import {
   Artifact,
   ArtifactCreateResponse,
   ArtifactKind,
+  AudioGenerationOptions,
   AuthResponse,
   ConfirmUploadRequest,
   ConfirmUploadResponse,
@@ -16,6 +17,8 @@ import {
   Source,
   SourceContentResponse,
   SourceViewUrlResponse,
+  TTSModelOption,
+  TTSProviderName,
   UploadUrlRequest,
   UploadUrlResponse,
 } from "./types";
@@ -251,11 +254,18 @@ class ApiClient {
       question: string;
       conversation_id?: string;
       source_ids?: string[];
+      tts_provider?: TTSProviderName;
     },
     callbacks: {
       onStreamStart?: (data: { message_id: string; conversation_id: string }) => void;
       onToken?: (text: string) => void;
       onCitationVerify?: (citation: any) => void;
+      onArtifactCreated?: (data: {
+        artifact_id: string;
+        kind: ArtifactKind;
+        status: string;
+        options?: AudioGenerationOptions;
+      }) => void;
       onDone?: (data: { message_id: string; usage: any }) => void;
       onError?: (error: any) => void;
     }
@@ -320,6 +330,8 @@ class ApiClient {
               callbacks.onToken?.(data.text);
             } else if (currentEvent === "citation_verify") {
               callbacks.onCitationVerify?.(data);
+            } else if (currentEvent === "artifact_created") {
+              callbacks.onArtifactCreated?.(data);
             } else if (currentEvent === "done") {
               callbacks.onDone?.(data);
             }
@@ -333,10 +345,15 @@ class ApiClient {
   }
 
   // ── Studio Artifacts ────────────────────────────────────────────────────────
+  async getTTSModels(): Promise<TTSModelOption[]> {
+    return this.request<TTSModelOption[]>("/artifacts/tts-models");
+  }
+
   async createArtifact(
     notebookId: string,
     kind: ArtifactKind,
-    sourceIds?: string[]
+    sourceIds?: string[],
+    options?: AudioGenerationOptions
   ): Promise<ArtifactCreateResponse> {
     return this.request<ArtifactCreateResponse>(
       `/notebooks/${notebookId}/artifacts`,
@@ -345,6 +362,7 @@ class ApiClient {
         body: JSON.stringify({
           kind,
           source_ids: sourceIds || [],
+          ...(options ? { options } : {}),
         }),
       }
     );
