@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import re
 import uuid
-from typing import Sequence
+from collections.abc import Sequence
 
-from fastapi import HTTPException, status
 import structlog
-from sqlalchemy import select
+from fastapi import HTTPException, status
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -19,7 +19,6 @@ from app.models.orm import Notebook, Source
 from app.models.schemas import (
     ConfirmUploadResponse,
     SourceContentResponse,
-    SourceOut,
     SourceViewUrlResponse,
     UploadUrlResponse,
 )
@@ -260,15 +259,26 @@ async def delete_user_source(
     source_id: uuid.UUID,
     user_id: uuid.UUID,
 ) -> bool:
-    """Delete a source and its S3 object (cascading all chunk rows)."""
+    """Delete a source, its S3 object, and bump notebook_version to invalidate caches."""
     source = await get_user_source(db, source_id=source_id, user_id=user_id)
+    notebook_id = source.notebook_id
 
     if source.storage_key:
         storage_service.delete_object(source.storage_key)
 
     await db.delete(source)
+    await db.execute(
+        update(Notebook)
+        .where(Notebook.id == notebook_id)
+        .values(notebook_version=Notebook.notebook_version + 1)
+    )
     await db.flush()
-    log.info("source_deleted", source_id=str(source_id), user_id=str(user_id))
+    log.info(
+        "source_deleted",
+        source_id=str(source_id),
+        notebook_id=str(notebook_id),
+        user_id=str(user_id),
+    )
     return True
 
 
