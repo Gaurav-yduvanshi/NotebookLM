@@ -248,6 +248,16 @@ services:
       COHERE_API_KEY: ${COHERE_API_KEY:-}
       NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-nvidia}
+      LLM_MODEL: ${LLM_MODEL:-nvidia/nemotron-3.5-super-vl-120b-a12b}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-3}
+      NVIDIA_BASE_URL: ${NVIDIA_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      NVIDIA_MAX_TOKENS: ${NVIDIA_MAX_TOKENS:-16384}
+      NVIDIA_TEMPERATURE: ${NVIDIA_TEMPERATURE:-1.0}
+      NVIDIA_TOP_P: ${NVIDIA_TOP_P:-0.95}
+      NVIDIA_SEED: ${NVIDIA_SEED:-42}
+      NVIDIA_ENABLE_THINKING: ${NVIDIA_ENABLE_THINKING:-true}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
       YOUTUBE_PROXY: ${YOUTUBE_PROXY:-}
       APP_ENV: development
       LOG_LEVEL: INFO
@@ -256,6 +266,9 @@ services:
       - ./worker:/app/worker:ro
       - ./apps/api/app/core:/app/app/core:ro
       - ./apps/api/app/models:/app/app/models:ro
+      - ./apps/api/app/db:/app/app/db:ro
+      - ./apps/api/app/llm:/app/app/llm:ro
+      - ./apps/api/app/studio:/app/app/studio:ro
       - hf_cache:/home/workeruser/.cache/huggingface
     networks:
       - backend
@@ -299,6 +312,9 @@ services:
       - ./worker:/app/worker:ro
       - ./apps/api/app/core:/app/app/core:ro
       - ./apps/api/app/models:/app/app/models:ro
+      - ./apps/api/app/db:/app/app/db:ro
+      - ./apps/api/app/llm:/app/app/llm:ro
+      - ./apps/api/app/studio:/app/app/studio:ro
       - hf_cache:/home/workeruser/.cache/huggingface
       - paddle_cache:/home/workeruser/.paddleocr
     networks:
