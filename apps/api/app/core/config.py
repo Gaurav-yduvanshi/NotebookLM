@@ -105,8 +105,8 @@ class Settings(BaseSettings):
     TTS_CONCURRENCY: int = Field(default=5, ge=1, le=16)
     TTS_MAX_RETRIES_PER_TURN: int = Field(default=3, ge=0, le=10)
     TTS_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0.0)
-    TTS_VOICE_HOST_1: str = "af_heart"
-    TTS_VOICE_HOST_2: str = "am_michael"
+    TTS_VOICE_HOST_1: str = "am_michael"
+    TTS_VOICE_HOST_2: str = "af_heart"
     KOKORO_MODEL_ID: str = "thewh1teagle/kokoro-onnx"
     KOKORO_RELEASE_BASE_URL: str = (
         "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"

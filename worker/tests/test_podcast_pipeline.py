@@ -663,3 +663,37 @@ async def test_worker_audio_overview_task_end_to_end(db_session: AsyncSession):
     assert res_content["measured_wpm"] == pytest.approx(145.0)
     assert "Explain clearly for planners" in res_content["applied_rules"]
     assert "Focus on injection barriers" in res_content["applied_rules"]
+
+
+def test_speaker_voices_match_alex_male_and_maya_female():
+    from app.studio.tts import resolve_voices_for_provider
+
+    kokoro_voices = resolve_voices_for_provider("kokoro")
+    assert kokoro_voices["host_1"] == "am_michael"
+    assert kokoro_voices["host_2"] == "af_heart"
+
+    edge_voices = resolve_voices_for_provider("edge")
+    assert "Andrew" in edge_voices["host_1"]
+    assert "Ava" in edge_voices["host_2"]
+
+    openai_voices = resolve_voices_for_provider("openai")
+    assert openai_voices["host_1"] == "ash"
+    assert openai_voices["host_2"] == "coral"
+
+    nvidia_voices = resolve_voices_for_provider("nvidia")
+    assert "Jason" in nvidia_voices["host_1"]
+    assert "Aria" in nvidia_voices["host_2"]
+
+    # Swapped LLM slot ids still align to speaker_name gender/voice
+    reducer = PodcastDialogueReducer()
+    normalized = reducer._normalize_turns(
+        [
+            {"speaker": "host_2", "speaker_name": "Alex", "text": "Opening question."},
+            {"speaker": "host_1", "speaker_name": "Maya", "text": "Detailed reply."},
+        ],
+        ["Doc A"],
+    )
+    assert normalized[0].speaker == "host_1"
+    assert normalized[0].speaker_name == "Alex"
+    assert normalized[1].speaker == "host_2"
+    assert normalized[1].speaker_name == "Maya"
