@@ -24,20 +24,25 @@ import {
   Artifact,
   ExecutiveSummaryContent,
   FAQContent,
+  PodcastContent,
   StudyGuideContent,
   TimelineContent,
 } from "../../lib/types";
+import { PodcastPlayer } from "./PodcastPlayer";
+import { formatAudioTime } from "../../hooks/useAudioSync";
 
 interface ArtifactViewerProps {
   artifact: Artifact;
   onBack: () => void;
   onDelete: (id: string) => Promise<void>;
+  onRefreshArtifact?: () => Promise<void>;
 }
 
 export function ArtifactViewer({
   artifact,
   onBack,
   onDelete,
+  onRefreshArtifact,
 }: ArtifactViewerProps) {
   const [copied, setCopied] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -115,6 +120,16 @@ export function ArtifactViewer({
         c.events.forEach((ev) => {
           md += `### [${ev.date}] ${ev.title}\n${ev.description}\n*Significance*: ${ev.significance}\n\n`;
         });
+      }
+    } else if (artifact.kind === "audio") {
+      const c = content as PodcastContent;
+      md += `*${c.overview || ""}*\n\n`;
+      if (c.script?.length) {
+        md += `## Podcast Transcript\n`;
+        c.script.forEach((turn) => {
+          md += `- **${turn.speaker_name} [${formatAudioTime(turn.start_sec)}]**: ${turn.text}\n`;
+        });
+        md += "\n";
       }
     }
 
@@ -800,6 +815,14 @@ export function ArtifactViewer({
               </div>
             )}
           </div>
+        )}
+
+        {/* ── KIND 5: TWO-HOST AUDIO OVERVIEW ─────────────────────────────── */}
+        {artifact.kind === "audio" && (
+          <PodcastPlayer
+            artifact={artifact}
+            onRefreshArtifact={onRefreshArtifact}
+          />
         )}
 
         {/* ── Source Attributions Footer ──────────────────────────────────── */}

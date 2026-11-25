@@ -22,7 +22,15 @@ import { Header } from "./Header";
 import { SourceList } from "../sources/SourceList";
 import { UploadModal } from "../sources/UploadModal";
 import { DocumentViewer } from "../viewer/DocumentViewer";
-import { Notebook, Source, Citation, TextHighlight, MediaSeek, ChatMessage } from "../../lib/types";
+import {
+  Notebook,
+  Source,
+  Citation,
+  TextHighlight,
+  MediaSeek,
+  ChatMessage,
+  TTSProviderName,
+} from "../../lib/types";
 import { type BoundingBoxHighlight } from "../viewer/HighlightLayer";
 import { api } from "../../lib/api";
 import { StreamdownRenderer } from "../chat/StreamdownRenderer";
@@ -67,11 +75,14 @@ export function WorkspaceLayout({
   const [activeMediaSeek, setActiveMediaSeek] = useState<MediaSeek | null>(null);
   const [initialViewerPage, setInitialViewerPage] = useState<number>(1);
 
-  // Chat state
+  // Chat & Studio Audio Sync state
   const [question, setQuestion] = useState("");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [selectedTtsProvider, setSelectedTtsProvider] = useState<TTSProviderName>("kokoro");
+  const [studioRefreshTrigger, setStudioRefreshTrigger] = useState(0);
+  const [focusArtifactId, setFocusArtifactId] = useState<string | null>(null);
 
   // Load prior messages if any exist
   React.useEffect(() => {
@@ -85,6 +96,8 @@ export function WorkspaceLayout({
               content: m.content,
               citations: m.citations || [],
               status: "completed" as const,
+              artifact_id: m.usage?.artifact_id,
+              artifact_kind: m.usage?.kind,
             }))
           );
           if (msgs[0].conversation_id) {
@@ -255,6 +268,7 @@ export function WorkspaceLayout({
           question: userText,
           conversation_id: conversationId || undefined,
           source_ids: Array.from(selectedSourceIds),
+          tts_provider: selectedTtsProvider,
         },
         {
           onStreamStart: (data) => {
@@ -288,6 +302,22 @@ export function WorkspaceLayout({
                 }
                 return m;
               })
+            );
+          },
+          onArtifactCreated: (artifactEvt) => {
+            setStudioRefreshTrigger((n) => n + 1);
+            setRightTab("studio");
+            if (!rightOpen) setRightOpen(true);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId || (m.role === "assistant" && m.id === prev[prev.length - 1]?.id)
+                  ? {
+                      ...m,
+                      artifact_id: artifactEvt.artifact_id,
+                      artifact_kind: artifactEvt.kind,
+                    }
+                  : m
+              )
             );
           },
           onDone: () => {
@@ -600,6 +630,20 @@ export function WorkspaceLayout({
                         }`}
                       >
                         {renderMessageContent(m, m.id === messages[messages.length - 1]?.id)}
+                        {m.artifact_id && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRightTab("studio");
+                              if (!rightOpen) setRightOpen(true);
+                              setFocusArtifactId(m.artifact_id || null);
+                            }}
+                            className="mt-2.5 inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-[11px] font-semibold transition-colors"
+                          >
+                            <Headphones className="w-3.5 h-3.5" />
+                            <span>Open Audio Overview in Studio →</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -689,6 +733,11 @@ export function WorkspaceLayout({
                     notebookId={notebook.id}
                     selectedSourceIds={Array.from(selectedSourceIds)}
                     sources={liveSources}
+                    refreshTrigger={studioRefreshTrigger}
+                    focusArtifactId={focusArtifactId}
+                    onClearFocusArtifact={() => setFocusArtifactId(null)}
+                    selectedTtsProvider={selectedTtsProvider}
+                    onTtsProviderChange={setSelectedTtsProvider}
                   />
                 ) : (
                   /* Document Viewer with PdfCanvas */
