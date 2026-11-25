@@ -57,12 +57,12 @@ class TTSModelOption(BaseModel):
 
 log = structlog.get_logger(__name__)
 
-# Provider-specific default voice pairs for (host_1, host_2)
+# Provider-specific default voice pairs for (host_1=Alex [male], host_2=Maya [female])
 DEFAULT_VOICES_BY_PROVIDER: dict[str, tuple[str, str]] = {
-    "kokoro": ("af_heart", "am_michael"),
-    "edge": ("en-US-AvaMultilingualNeural", "en-US-AndrewMultilingualNeural"),
-    "openai": ("coral", "ash"),
-    "nvidia": ("Magpie-Multilingual.EN-US.Aria", "Magpie-Multilingual.EN-US.Jason"),
+    "kokoro": ("am_michael", "af_heart"),
+    "edge": ("en-US-AndrewMultilingualNeural", "en-US-AvaMultilingualNeural"),
+    "openai": ("ash", "coral"),
+    "nvidia": ("Magpie-Multilingual.EN-US.Jason", "Magpie-Multilingual.EN-US.Aria"),
     "mock": ("mock_host_1", "mock_host_2"),
 }
 

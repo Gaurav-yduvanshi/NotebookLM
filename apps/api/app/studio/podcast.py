@@ -131,8 +131,8 @@ def compute_word_and_turn_budget(
 
 
 def default_host_profiles(
-    voice_host_1: str = "af_heart",
-    voice_host_2: str = "am_michael",
+    voice_host_1: str = "am_michael",
+    voice_host_2: str = "af_heart",
 ) -> list[PodcastHostProfile]:
     """Return standard two-host personas."""
     return [
@@ -336,8 +336,17 @@ class PodcastDialogueReducer:
                 continue
 
             raw_speaker = str(data.get("speaker", "")).strip().lower()
-            if raw_speaker in ("host_1", "host1", "alex"):
+            raw_name = str(data.get("speaker_name", "")).strip()
+            raw_name_lower = raw_name.lower()
+
+            if raw_name_lower == "alex" or raw_name_lower.startswith("alex "):
                 speaker: Literal["host_1", "host_2"] = "host_1"
+                default_name = "Alex"
+            elif raw_name_lower == "maya" or raw_name_lower.startswith("maya "):
+                speaker = "host_2"
+                default_name = "Maya"
+            elif raw_speaker in ("host_1", "host1", "alex"):
+                speaker = "host_1"
                 default_name = "Alex"
             elif raw_speaker in ("host_2", "host2", "maya"):
                 speaker = "host_2"
@@ -346,7 +355,9 @@ class PodcastDialogueReducer:
                 speaker = "host_1" if len(normalized) % 2 == 0 else "host_2"
                 default_name = "Alex" if speaker == "host_1" else "Maya"
 
-            speaker_name = str(data.get("speaker_name") or default_name).strip() or default_name
+            speaker_name = (
+                default_name if raw_name_lower in ("alex", "maya") else (raw_name or default_name)
+            )
 
             raw_prosody = data.get("prosody") or {}
             if not isinstance(raw_prosody, dict):
@@ -630,8 +641,8 @@ class PodcastDialogueReducer:
         style: str | None = None,
         rules: Sequence[str] | None = None,
         extra_excerpts: Sequence[str] | None = None,
-        voice_host_1: str = "af_heart",
-        voice_host_2: str = "am_michael",
+        voice_host_1: str = "am_michael",
+        voice_host_2: str = "af_heart",
     ) -> PodcastArtifact:
         """Generate a calibrated two-host podcast script from precomputed map summaries."""
         duration_min = target_duration_minutes or settings.PODCAST_DEFAULT_DURATION_MINUTES
