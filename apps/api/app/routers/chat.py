@@ -6,7 +6,6 @@ Streaming chat endpoint and conversation message history.
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 import structlog
 from fastapi import APIRouter, Depends, Query, status
@@ -49,6 +48,7 @@ async def chat_endpoint(
         question=body.question,
         conversation_id=body.conversation_id,
         source_ids=body.source_ids,
+        tts_provider=body.tts_provider,
     )
     return StreamingResponse(
         service.stream_chat_events(db, ctx),

@@ -23,19 +23,25 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.logging import get_request_id
 from app.llm.gateway import LLMGateway
 from app.models.orm import Conversation, Message, Source
+from app.models.schemas import AudioGenerationOptions
+from app.rag.audio_command import AudioCommandParser, ParsedAudioCommand
 from app.rag.citation_verifier import CitationVerifier, SentenceBuffer
 from app.rag.embeddings import QueryEmbeddingProvider, get_embedding_provider
 from app.rag.evidence import EvidenceEvaluator
 from app.rag.parent_context import preload_parent_context
 from app.rag.prompt_builder import PromptBuilder
+from app.rag.query_cache import CachedQueryResult, RedisQueryCache, now_iso_utc
 from app.rag.query_intent import QueryIntent, classify_query_intent
 from app.rag.query_rewriter import QueryRewriter
 from app.rag.reranker import GROUNDED_REFUSAL_MESSAGE, CrossEncoderReranker
 from app.rag.retrieval import HybridRetriever
+from app.services.artifact_service import create_notebook_artifact
 from app.services.notebook_service import get_user_notebook
+from app.studio.tts import validate_tts_provider_config
 
 log = structlog.get_logger(__name__)
 
@@ -52,10 +58,12 @@ class ChatSessionContext:
     history: list[dict[str, str]]
     assistant_message_id: uuid.UUID
     selected_source_strs: list[str]
+    notebook_version: int = 1
+    tts_provider: str | None = None
 
 
 class ChatService:
-    """Coordinates hybrid retrieval, reranking, generation, and message persistence."""
+    """Coordinates hybrid retrieval, reranking, caching, audio commands, and persistence."""
 
     def __init__(
         self,
@@ -67,6 +75,8 @@ class ChatService:
         embedding_provider: QueryEmbeddingProvider | None = None,
         citation_verifier: CitationVerifier | None = None,
         evidence_evaluator: EvidenceEvaluator | None = None,
+        query_cache: RedisQueryCache | None = None,
+        audio_command_parser: AudioCommandParser | None = None,
     ) -> None:
         if llm_gateway is not None:
             self.llm_gateway = llm_gateway
@@ -85,6 +95,8 @@ class ChatService:
             embedding_provider=self.embedding_provider
         )
         self.evidence_evaluator = evidence_evaluator or EvidenceEvaluator()
+        self.query_cache = query_cache or RedisQueryCache()
+        self.audio_command_parser = audio_command_parser or AudioCommandParser()
 
     async def prepare_chat_session(
         self,
@@ -95,6 +107,7 @@ class ChatService:
         question: str,
         conversation_id: uuid.UUID | None = None,
         source_ids: list[uuid.UUID] | None = None,
+        tts_provider: str | None = None,
     ) -> ChatSessionContext:
         """Validate ownership and persist user message before starting HTTP streaming response."""
         # 1. Enforce tenant boundary: verify notebook ownership
@@ -176,7 +189,157 @@ class ChatService:
             history=history,
             assistant_message_id=assistant_message_id,
             selected_source_strs=selected_source_strs,
+            notebook_version=notebook.notebook_version,
+            tts_provider=tts_provider,
         )
+
+    async def _handle_audio_command(
+        self,
+        db: AsyncSession,
+        ctx: ChatSessionContext,
+        cmd: ParsedAudioCommand,
+        overall_start: float,
+    ) -> AsyncIterator[str]:
+        """Handle explicit chat-to-audio generation command and yield SSE events."""
+        chosen_provider = (
+            cmd.tts_provider or ctx.tts_provider or settings.TTS_PROVIDER
+        ).lower()
+        avail, reason = validate_tts_provider_config(chosen_provider, settings)
+        if not avail:
+            notice = (
+                f"Unable to generate Audio Overview using **{chosen_provider}**: "
+                f"{reason}. Please configure the required environment variable or choose "
+                "`kokoro` / `edge`."
+            )
+            yield f"event: token\ndata: {json.dumps({'text': notice})}\n\n"
+            total_ms = round((time.perf_counter() - overall_start) * 1000)
+            usage_dict = {
+                "prompt_tokens": 0,
+                "completion_tokens": len(notice.split()),
+                "cost_usd": 0.0,
+                "latency_ms": {"total": total_ms},
+            }
+            assistant_msg = Message(
+                id=ctx.assistant_message_id,
+                conversation_id=ctx.conversation_id,
+                role="assistant",
+                content=notice,
+                citations=[],
+                selected_source_ids=ctx.selected_source_strs,
+                usage=usage_dict,
+            )
+            db.add(assistant_msg)
+            await db.commit()
+            done_data = json.dumps(
+                {"message_id": str(ctx.assistant_message_id), "usage": usage_dict}
+            )
+            yield f"event: done\ndata: {done_data}\n\n"
+            return
+
+        options = AudioGenerationOptions(
+            tts_provider=chosen_provider,  # type: ignore[arg-type]
+            target_duration_minutes=cmd.target_duration_minutes,
+            custom_instructions=cmd.custom_instructions or None,
+            style=cmd.style,
+            rules=cmd.rules,
+        )
+        try:
+            created = await create_notebook_artifact(
+                db=db,
+                notebook_id=ctx.notebook_id,
+                user_id=ctx.user_id,
+                kind="audio",
+                source_ids=ctx.source_ids,
+                options=options,
+            )
+        except HTTPException as exc:
+            err_msg = f"Could not start Audio Overview generation: {exc.detail}"
+            yield f"event: token\ndata: {json.dumps({'text': err_msg})}\n\n"
+            total_ms = round((time.perf_counter() - overall_start) * 1000)
+            usage_dict = {
+                "prompt_tokens": 0,
+                "completion_tokens": len(err_msg.split()),
+                "cost_usd": 0.0,
+                "latency_ms": {"total": total_ms},
+            }
+            db.add(
+                Message(
+                    id=ctx.assistant_message_id,
+                    conversation_id=ctx.conversation_id,
+                    role="assistant",
+                    content=err_msg,
+                    citations=[],
+                    selected_source_ids=ctx.selected_source_strs,
+                    usage=usage_dict,
+                )
+            )
+            await db.commit()
+            done_data = json.dumps(
+                {"message_id": str(ctx.assistant_message_id), "usage": usage_dict}
+            )
+            yield f"event: done\ndata: {done_data}\n\n"
+            return
+
+        artifact_payload = {
+            "artifact_id": str(created.artifact_id),
+            "kind": "audio",
+            "status": created.status,
+            "options": options.model_dump(exclude_none=True),
+        }
+        yield f"event: artifact_created\ndata: {json.dumps(artifact_payload)}\n\n"
+
+        dur_label = (
+            f"~{cmd.target_duration_minutes:.1f} min"
+            if cmd.target_duration_minutes
+            else "3–5 min (450–650 words @ ~140 WPM)"
+        )
+        rules_lines = (
+            "\n".join(f"- {r}" for r in cmd.rules)
+            if cmd.rules
+            else "- General two-host synthesis"
+        )
+        confirmation = (
+            f"Queued **Audio Overview** generation in Studio.\n\n"
+            f"- **TTS Engine:** `{chosen_provider}`\n"
+            f"- **Target Length:** {dur_label}\n"
+            f"- **Applied Rules:**\n{rules_lines}\n\n"
+            "You can monitor progress and play the synchronized transcript in the **Studio** panel."
+        )
+        yield f"event: token\ndata: {json.dumps({'text': confirmation})}\n\n"
+
+        total_ms = round((time.perf_counter() - overall_start) * 1000)
+        usage_dict = {
+            "prompt_tokens": 0,
+            "completion_tokens": len(confirmation.split()),
+            "cost_usd": 0.0,
+            "artifact_id": str(created.artifact_id),
+            "kind": "audio",
+            "tts_provider": chosen_provider,
+            "latency_ms": {"total": total_ms},
+        }
+        db.add(
+            Message(
+                id=ctx.assistant_message_id,
+                conversation_id=ctx.conversation_id,
+                role="assistant",
+                content=confirmation,
+                citations=[],
+                selected_source_ids=ctx.selected_source_strs,
+                usage=usage_dict,
+            )
+        )
+        conv_stmt = select(Conversation).where(Conversation.id == ctx.conversation_id)
+        c_res = await db.execute(conv_stmt)
+        conv_obj = c_res.scalar_one_or_none()
+        if conv_obj:
+            conv_obj.updated_at = func.now()
+        await db.commit()
+
+        done_payload = {
+            "message_id": str(ctx.assistant_message_id),
+            "usage": usage_dict,
+        }
+        yield f"event: done\ndata: {json.dumps(done_payload)}\n\n"
 
     async def stream_chat_events(
         self,
@@ -205,6 +368,17 @@ class ChatService:
 
         overall_start = time.perf_counter()
 
+        # 7b. Check for explicit Chat-to-Audio generation command
+        audio_cmd = await self.audio_command_parser.detect_and_parse(
+            ctx.question,
+            default_provider=ctx.tts_provider,
+            gateway=self.llm_gateway,
+        )
+        if audio_cmd.is_audio_command:
+            async for event in self._handle_audio_command(db, ctx, audio_cmd, overall_start):
+                yield event
+            return
+
         # 8. Query rewriting
         t_rw_start = time.perf_counter()
         rewritten_query = (
@@ -219,6 +393,73 @@ class ChatService:
             query_intent=intent.value,
             rewrite_ms=rewrite_ms,
         )
+
+        # 8b. Redis Query Cache lookup keyed by (notebook_id, notebook_version, query_hash)
+        query_hash = RedisQueryCache.build_query_hash(
+            rewritten_query=rewritten_query,
+            source_ids=ctx.source_ids,
+            intent=intent.value,
+            embedding_model_id=self.embedding_provider.model_id,
+            llm_provider=self.llm_gateway.provider_name,
+            llm_model=self.llm_gateway.model,
+        )
+        t_cache_start = time.perf_counter()
+        cached_hit = await self.query_cache.get(
+            ctx.notebook_id,
+            ctx.notebook_version,
+            query_hash,
+        )
+        if cached_hit is not None:
+            cache_ms = round((time.perf_counter() - t_cache_start) * 1000)
+            ttft_ms = round((time.perf_counter() - overall_start) * 1000)
+            # Stream cached text and verified citation payloads
+            if cached_hit.answer_text:
+                yield f"event: token\ndata: {json.dumps({'text': cached_hit.answer_text})}\n\n"
+            for sse_cite in cached_hit.sse_citations:
+                yield f"event: citation_verify\ndata: {json.dumps(sse_cite)}\n\n"
+
+            total_ms = round((time.perf_counter() - overall_start) * 1000)
+            usage_dict = {
+                "prompt_tokens": cached_hit.prompt_tokens,
+                "completion_tokens": cached_hit.completion_tokens,
+                "cost_usd": 0.0,
+                "cache_hit": True,
+                "latency_ms": {
+                    "cache": cache_ms,
+                    "ttft": ttft_ms,
+                    "total": total_ms,
+                },
+            }
+            db.add(
+                Message(
+                    id=ctx.assistant_message_id,
+                    conversation_id=ctx.conversation_id,
+                    role="assistant",
+                    content=cached_hit.answer_text,
+                    citations=cached_hit.db_citations,
+                    selected_source_ids=ctx.selected_source_strs,
+                    usage=usage_dict,
+                )
+            )
+            conv_stmt = select(Conversation).where(Conversation.id == ctx.conversation_id)
+            c_res = await db.execute(conv_stmt)
+            conv_obj = c_res.scalar_one_or_none()
+            if conv_obj:
+                conv_obj.updated_at = func.now()
+            await db.commit()
+            log.info(
+                "rag_query_cache_hit",
+                query_id=query_id,
+                notebook_id=str(ctx.notebook_id),
+                notebook_version=ctx.notebook_version,
+                cache_ms=cache_ms,
+                total_ms=total_ms,
+            )
+            done_data = json.dumps(
+                {"message_id": str(ctx.assistant_message_id), "usage": usage_dict}
+            )
+            yield f"event: done\ndata: {done_data}\n\n"
+            return
 
         # 9. Hybrid or representative retrieval with selected-source pushdown
         t_ret_start = time.perf_counter()
@@ -426,6 +667,7 @@ class ChatService:
         llm_start = time.perf_counter()
         sentence_buffer = SentenceBuffer()
         persisted_citations: list[dict[str, Any]] = []
+        sse_citations: list[dict[str, Any]] = []
 
         try:
             log.info("llm_generation_started", query_id=query_id, llm_invoked=True)
@@ -452,8 +694,9 @@ class ChatService:
                         )
                         continue
                     for res in verify_results:
-                        payload = json.dumps(res.to_sse_payload())
-                        yield f"event: citation_verify\ndata: {payload}\n\n"
+                        sse_payload = res.to_sse_payload()
+                        yield f"event: citation_verify\ndata: {json.dumps(sse_payload)}\n\n"
+                        sse_citations.append(sse_payload)
                         persisted_citations.append(res.to_db_dict())
 
             # Flush any remaining sentence text at stream termination
@@ -472,7 +715,9 @@ class ChatService:
                     )
                     continue
                 for res in verify_results:
-                    yield f"event: citation_verify\ndata: {json.dumps(res.to_sse_payload())}\n\n"
+                    sse_payload = res.to_sse_payload()
+                    yield f"event: citation_verify\ndata: {json.dumps(sse_payload)}\n\n"
+                    sse_citations.append(sse_payload)
                     persisted_citations.append(res.to_db_dict())
         except Exception as exc:
             log.exception(
@@ -573,6 +818,21 @@ class ChatService:
         if conv_obj:
             conv_obj.updated_at = func.now()
         await db.commit()
+        await self.query_cache.set(
+            ctx.notebook_id,
+            ctx.notebook_version,
+            query_hash,
+            CachedQueryResult(
+                answer_text=streamer.accumulated_text,
+                sse_citations=sse_citations,
+                db_citations=persisted_citations,
+                prompt_tokens=llm_usage.input_tokens,
+                completion_tokens=llm_usage.output_tokens,
+                original_cost_usd=round(llm_usage.cost_usd, 6),
+                status="answered",
+                cached_at=now_iso_utc(),
+            ),
+        )
         log.info(
             "rag_query_completed",
             query_id=query_id,
