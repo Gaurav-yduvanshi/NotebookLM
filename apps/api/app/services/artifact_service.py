@@ -215,6 +215,20 @@ async def generate_artifact_direct(
         artifact.content = faq_data.model_dump()
         artifact.status = "ready"
         artifact.error = None
+    elif artifact.kind == "study_guide":
+        from app.studio.reducers import StudyGuideReducer
+        guide_reducer = StudyGuideReducer(gateway=gateway)
+        guide_data = await guide_reducer.reduce(sources)
+        artifact.content = guide_data.model_dump()
+        artifact.status = "ready"
+        artifact.error = None
+    elif artifact.kind == "timeline":
+        from app.studio.reducers import TimelineReducer
+        time_reducer = TimelineReducer(gateway=gateway)
+        time_data = await time_reducer.reduce(sources)
+        artifact.content = time_data.model_dump()
+        artifact.status = "ready"
+        artifact.error = None
     else:
         artifact.status = "failed"
         artifact.error = f"Unsupported artifact kind '{artifact.kind}'"

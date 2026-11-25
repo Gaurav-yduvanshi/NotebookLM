@@ -20,7 +20,12 @@ import structlog
 from app.db.session import AsyncSessionLocal
 from app.models.orm import Artifact, ParentChunk, Source
 from worker.celery_app import app
-from app.studio.reducers import ExecutiveSummaryReducer, FAQReducer
+from app.studio.reducers import (
+    ExecutiveSummaryReducer,
+    FAQReducer,
+    StudyGuideReducer,
+    TimelineReducer,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -43,6 +48,7 @@ async def _generate_artifact_with_session(
     notebook_id: str,
     kind: str,
     source_ids: list[str],
+    gateway: Any | None = None,
 ) -> dict[str, Any] | None:
     art_uuid = uuid.UUID(artifact_id)
     nb_uuid = uuid.UUID(notebook_id)
@@ -95,20 +101,29 @@ async def _generate_artifact_with_session(
 
         # 5. Execute reducer
         if kind == "summary":
-            reducer = ExecutiveSummaryReducer()
+            reducer = ExecutiveSummaryReducer(gateway=gateway)
             result = await reducer.reduce(sources)
             artifact.content = result.model_dump()
             artifact.status = "ready"
             artifact.error = None
         elif kind == "faq":
-            faq_reducer = FAQReducer()
+            faq_reducer = FAQReducer(gateway=gateway)
             faq_result = await faq_reducer.reduce(sources)
             artifact.content = faq_result.model_dump()
             artifact.status = "ready"
             artifact.error = None
-        elif kind in ("study_guide", "timeline"):
-            artifact.status = "failed"
-            artifact.error = f"Artifact kind '{kind}' will be implemented in Day 18."
+        elif kind == "study_guide":
+            study_guide_reducer = StudyGuideReducer(gateway=gateway)
+            guide_result = await study_guide_reducer.reduce(sources)
+            artifact.content = guide_result.model_dump()
+            artifact.status = "ready"
+            artifact.error = None
+        elif kind == "timeline":
+            timeline_reducer = TimelineReducer(gateway=gateway)
+            timeline_result = await timeline_reducer.reduce(sources)
+            artifact.content = timeline_result.model_dump()
+            artifact.status = "ready"
+            artifact.error = None
         elif kind == "audio":
             artifact.status = "failed"
             artifact.error = "Audio overview pipeline will be implemented in Day 19."
@@ -135,6 +150,7 @@ async def _async_generate_studio_artifact(
     kind: str,
     source_ids: list[str],
     session: AsyncSession | None = None,
+    gateway: Any | None = None,
 ) -> dict[str, Any] | None:
     """
     Async implementation of studio artifact generation.
@@ -147,6 +163,7 @@ async def _async_generate_studio_artifact(
             notebook_id=notebook_id,
             kind=kind,
             source_ids=source_ids,
+            gateway=gateway,
         )
 
     async with AsyncSessionLocal() as new_session:
@@ -156,6 +173,7 @@ async def _async_generate_studio_artifact(
             notebook_id=notebook_id,
             kind=kind,
             source_ids=source_ids,
+            gateway=gateway,
         )
 
 
