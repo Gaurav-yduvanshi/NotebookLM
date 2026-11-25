@@ -107,9 +107,13 @@ class Settings(BaseSettings):
     TTS_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0.0)
     TTS_VOICE_HOST_1: str = "af_heart"
     TTS_VOICE_HOST_2: str = "am_michael"
-    KOKORO_MODEL_ID: str = "onnx-community/Kokoro-82M-v1.0-ONNX"
+    KOKORO_MODEL_ID: str = "thewh1teagle/kokoro-onnx"
+    KOKORO_RELEASE_BASE_URL: str = (
+        "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+    )
     KOKORO_MODEL_FILENAME: str = "kokoro-v1.0.int8.onnx"
     KOKORO_VOICES_FILENAME: str = "voices-v1.0.bin"
+    KOKORO_CACHE_DIR: str = ""
     KOKORO_MODEL_PATH: str = ""
     KOKORO_VOICES_PATH: str = ""
     OPENAI_TTS_MODEL: str = "gpt-4o-mini-tts"

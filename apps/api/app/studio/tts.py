@@ -135,8 +135,10 @@ class KokoroTTSProvider:
         self,
         *,
         model_id: str | None = None,
+        release_base_url: str | None = None,
         model_filename: str | None = None,
         voices_filename: str | None = None,
+        cache_dir: str | None = None,
         model_path: str | None = None,
         voices_path: str | None = None,
         device: Literal["auto", "cpu", "cuda"] = "auto",
@@ -146,8 +148,14 @@ class KokoroTTSProvider:
         local_gpu_concurrency: int = 1,
     ) -> None:
         self.model_id = model_id or settings.KOKORO_MODEL_ID
+        self.release_base_url = (
+            release_base_url
+            if release_base_url is not None
+            else settings.KOKORO_RELEASE_BASE_URL
+        )
         self.model_filename = model_filename or settings.KOKORO_MODEL_FILENAME
         self.voices_filename = voices_filename or settings.KOKORO_VOICES_FILENAME
+        self.cache_dir = cache_dir if cache_dir is not None else settings.KOKORO_CACHE_DIR
         self.model_path = model_path or settings.KOKORO_MODEL_PATH
         self.voices_path = voices_path or settings.KOKORO_VOICES_PATH
         self.device = device
@@ -156,47 +164,85 @@ class KokoroTTSProvider:
         self.local_cpu_concurrency = local_cpu_concurrency
         self.local_gpu_concurrency = local_gpu_concurrency
 
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._kokoro: Any = None
         self._session: Any = None
         self.runtime_device = "cpu"
         self._local_sem: asyncio.Semaphore | None = None
         self._local_sem_loop: asyncio.AbstractEventLoop | None = None
 
-    def _resolve_model_files(self) -> tuple[str, str]:
-        """Resolve local ONNX and voice bin paths, downloading via HuggingFace if needed."""
-        m_path = self.model_path
-        v_path = self.voices_path
-        if m_path and os.path.exists(m_path) and v_path and os.path.exists(v_path):
-            return m_path, v_path
+    def _effective_cache_dir(self) -> str:
+        """Resolve writable persistent cache directory (shares Docker `hf_cache`)."""
+        if self.cache_dir:
+            return self.cache_dir
+        hf_home = os.environ.get("HF_HOME", "").strip()
+        if hf_home:
+            return os.path.join(hf_home, "kokoro-onnx")
+        return os.path.join(os.path.expanduser("~"), ".cache", "kokoro-onnx")
 
+    def _download_release_asset(self, filename: str, dest_path: str) -> str:
+        """Stream an official kokoro-onnx release binary to disk atomically."""
+        if not self.release_base_url:
+            raise FileNotFoundError(f"Release base URL unset; cannot download {filename}")
+
+        os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+        url = f"{self.release_base_url.rstrip('/')}/{filename}"
+        tmp_path = f"{dest_path}.part.{os.getpid()}.{threading.get_ident()}"
+        log.info("kokoro_tts.downloading_asset", filename=filename, url=url, dest=dest_path)
+        try:
+            with httpx.Client(follow_redirects=True, timeout=300.0) as client:
+                with client.stream("GET", url) as resp:
+                    resp.raise_for_status()
+                    with open(tmp_path, "wb") as fp:
+                        for chunk in resp.iter_bytes(chunk_size=1024 * 256):
+                            if chunk:
+                                fp.write(chunk)
+            if os.path.getsize(tmp_path) <= 0:
+                raise RuntimeError(f"Downloaded empty asset from {url}")
+            os.replace(tmp_path, dest_path)
+            return dest_path
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
+
+    def _resolve_single_asset(self, explicit_path: str, filename: str) -> str:
+        if explicit_path and os.path.exists(explicit_path) and os.path.getsize(explicit_path) > 0:
+            return explicit_path
+
+        cache_path = os.path.join(self._effective_cache_dir(), filename)
+        if os.path.exists(cache_path) and os.path.getsize(cache_path) > 0:
+            return cache_path
+
+        # Prefer official kokoro-onnx GitHub release assets (kokoro-v1.0*.onnx / voices-v1.0.bin)
+        if self.release_base_url:
+            try:
+                return self._download_release_asset(filename, cache_path)
+            except Exception as release_exc:
+                log.warning(
+                    "kokoro_tts.release_download_failed",
+                    filename=filename,
+                    url=self.release_base_url,
+                    error=str(release_exc),
+                )
+
+        # Fallback to HuggingFace Hub only when explicitly targeting an HF repo mirror
         from huggingface_hub import hf_hub_download  # type: ignore[import]
 
-        if not m_path or not os.path.exists(m_path):
-            try:
-                m_path = hf_hub_download(
-                    repo_id=self.model_id,
-                    filename=f"onnx/{self.model_filename}",
-                )
-            except Exception:
-                m_path = hf_hub_download(
-                    repo_id=self.model_id,
-                    filename=self.model_filename,
-                )
+        try:
+            return hf_hub_download(repo_id=self.model_id, filename=f"onnx/{filename}")
+        except Exception:
+            return hf_hub_download(repo_id=self.model_id, filename=filename)
 
-        if not v_path or not os.path.exists(v_path):
-            try:
-                v_path = hf_hub_download(
-                    repo_id=self.model_id,
-                    filename=self.voices_filename,
-                )
-            except Exception:
-                v_path = hf_hub_download(
-                    repo_id=self.model_id,
-                    filename=f"onnx/{self.voices_filename}",
-                )
-
-        return m_path, v_path
+    def _resolve_model_files(self) -> tuple[str, str]:
+        """Resolve local ONNX and voice bin paths under lock, downloading once if missing."""
+        with self._lock:
+            m_path = self._resolve_single_asset(self.model_path, self.model_filename)
+            v_path = self._resolve_single_asset(self.voices_path, self.voices_filename)
+            return m_path, v_path
 
     def _load_model(self) -> Any:
         if self._kokoro is not None:
@@ -233,21 +279,32 @@ class KokoroTTSProvider:
                     ),
                     "CPUExecutionProvider",
                 ]
-                self.runtime_device = "cuda"
             else:
                 opts.intra_op_num_threads = self.cpu_threads
                 opts.inter_op_num_threads = 1
                 providers = ["CPUExecutionProvider"]
-                self.runtime_device = "cpu"
 
             log.info(
                 "kokoro_tts.loading",
                 model_id=self.model_id,
                 filename=self.model_filename,
-                device=self.runtime_device,
+                requested_device="cuda" if use_cuda else "cpu",
                 available_providers=available_providers,
             )
             session = ort.InferenceSession(m_path, sess_options=opts, providers=providers)
+            active_providers = (
+                session.get_providers()
+                if hasattr(session, "get_providers")
+                and isinstance(session.get_providers(), (list, tuple, set))
+                else None
+            )
+            if active_providers is not None:
+                self.runtime_device = (
+                    "cuda" if "CUDAExecutionProvider" in active_providers else "cpu"
+                )
+            else:
+                self.runtime_device = "cuda" if use_cuda else "cpu"
+
             if hasattr(Kokoro, "from_session"):
                 kokoro = Kokoro.from_session(session, v_path)
             else:
@@ -257,6 +314,10 @@ class KokoroTTSProvider:
             self._kokoro = kokoro
             log.info("kokoro_tts.loaded", runtime_device=self.runtime_device)
             return self._kokoro
+
+    async def prepare(self) -> None:
+        """Warm up the ONNX model once before concurrent turn synthesis."""
+        await asyncio.to_thread(self._load_model)
 
     def _get_local_semaphore(self) -> asyncio.Semaphore:
         loop = asyncio.get_running_loop()
@@ -634,8 +695,10 @@ def create_tts_provider(
     if provider == "kokoro":
         return KokoroTTSProvider(
             model_id=model_name or conf.KOKORO_MODEL_ID,
+            release_base_url=conf.KOKORO_RELEASE_BASE_URL,
             model_filename=conf.KOKORO_MODEL_FILENAME,
             voices_filename=conf.KOKORO_VOICES_FILENAME,
+            cache_dir=conf.KOKORO_CACHE_DIR,
             model_path=conf.KOKORO_MODEL_PATH,
             voices_path=conf.KOKORO_VOICES_PATH,
             device=conf.TTS_DEVICE,
@@ -739,6 +802,9 @@ class ConcurrentTTSSynthesizer:
         """Synthesize all dialogue turns concurrently via asyncio.Semaphore(5)."""
         if not turns:
             return []
+
+        if hasattr(self.provider, "prepare"):
+            await self.provider.prepare()
 
         sem = asyncio.Semaphore(self.max_concurrency)
 

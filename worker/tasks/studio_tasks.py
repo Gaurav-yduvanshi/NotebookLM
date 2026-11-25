@@ -252,6 +252,7 @@ async def _generate_artifact_with_session(
     options: dict[str, Any] | None = None,
     tts_provider_override: Any | None = None,
     audio_uploader: Callable[[str, bytes], str] | None = None,
+    is_final_attempt: bool = True,
 ) -> dict[str, Any] | None:
     art_uuid = uuid.UUID(artifact_id)
     nb_uuid = uuid.UUID(notebook_id)
@@ -360,11 +361,13 @@ async def _generate_artifact_with_session(
             "generate_studio_artifact.failed",
             artifact_id=artifact_id,
             kind=kind,
+            is_final_attempt=is_final_attempt,
             error=str(exc),
         )
-        artifact.status = "failed"
-        artifact.error = str(exc)
-        await session.commit()
+        if is_final_attempt:
+            artifact.status = "failed"
+            artifact.error = str(exc)
+            await session.commit()
         raise
 
 
@@ -378,6 +381,7 @@ async def _async_generate_studio_artifact(
     options: dict[str, Any] | None = None,
     tts_provider_override: Any | None = None,
     audio_uploader: Callable[[str, bytes], str] | None = None,
+    is_final_attempt: bool = True,
 ) -> dict[str, Any] | None:
     """
     Async implementation of studio artifact generation.
@@ -394,6 +398,7 @@ async def _async_generate_studio_artifact(
             options=options,
             tts_provider_override=tts_provider_override,
             audio_uploader=audio_uploader,
+            is_final_attempt=is_final_attempt,
         )
 
     async with AsyncSessionLocal() as new_session:
@@ -407,6 +412,7 @@ async def _async_generate_studio_artifact(
             options=options,
             tts_provider_override=tts_provider_override,
             audio_uploader=audio_uploader,
+            is_final_attempt=is_final_attempt,
         )
 
 
@@ -428,7 +434,13 @@ def generate_studio_artifact(
     Celery task: Reduce-phase artifact generation (Summary, FAQ, Study Guide, Timeline, Audio).
     Dispatched to `studio_tts` (CPU/Cloud) or `studio_tts_gpu` (CUDA Kokoro).
     """
-    log.info("generate_studio_artifact.start", artifact_id=artifact_id, kind=kind)
+    is_final = not (self and hasattr(self, "request") and self.request.retries < self.max_retries)
+    log.info(
+        "generate_studio_artifact.start",
+        artifact_id=artifact_id,
+        kind=kind,
+        is_final_attempt=is_final,
+    )
     try:
         return run_async(
             _async_generate_studio_artifact(
@@ -437,10 +449,11 @@ def generate_studio_artifact(
                 kind=kind,
                 source_ids=source_ids,
                 options=options,
+                is_final_attempt=is_final,
             )
         )
     except Exception as exc:
-        if self and hasattr(self, "request") and self.request.retries < self.max_retries:
+        if not is_final:
             raise self.retry(exc=exc, countdown=5) from exc
         raise
 
@@ -459,7 +472,8 @@ def generate_audio_overview(
     options: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Dedicated entrypoint for Two-Host Audio Overview synthesis."""
-    log.info("generate_audio_overview.start", artifact_id=artifact_id)
+    is_final = not (self and hasattr(self, "request") and self.request.retries < self.max_retries)
+    log.info("generate_audio_overview.start", artifact_id=artifact_id, is_final_attempt=is_final)
     try:
         return run_async(
             _async_generate_studio_artifact(
@@ -468,9 +482,10 @@ def generate_audio_overview(
                 kind="audio",
                 source_ids=source_ids,
                 options=options,
+                is_final_attempt=is_final,
             )
         )
     except Exception as exc:
-        if self and hasattr(self, "request") and self.request.retries < self.max_retries:
+        if not is_final:
             raise self.retry(exc=exc, countdown=5) from exc
         raise

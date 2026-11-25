@@ -394,6 +394,67 @@ def test_kokoro_provider_selects_cpu_vs_cuda_providers(monkeypatch: pytest.Monke
     assert gpu_provider._session is None
 
 
+def test_kokoro_provider_resolves_and_caches_release_assets(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+):
+    import httpx
+
+    requests_seen: list[str] = []
+
+    class _FakeResp:
+        def __init__(self, payload: bytes) -> None:
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def iter_bytes(self, chunk_size: int = 1024):
+            yield self._payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def stream(self, method: str, url: str):
+            requests_seen.append(url)
+            if url.endswith("kokoro-v1.0.onnx"):
+                return _FakeResp(b"onnx-model-bytes")
+            return _FakeResp(b"voices-bin-bytes")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(httpx, "Client", _FakeClient)
+
+    cache_dir = tmp_path / "kokoro-cache"
+    provider = KokoroTTSProvider(
+        release_base_url="https://example.test/releases/v1.0",
+        model_filename="kokoro-v1.0.onnx",
+        voices_filename="voices-v1.0.bin",
+        cache_dir=str(cache_dir),
+    )
+
+    m_path, v_path = provider._resolve_model_files()
+    assert m_path == str(cache_dir / "kokoro-v1.0.onnx")
+    assert v_path == str(cache_dir / "voices-v1.0.bin")
+    assert len(requests_seen) == 2
+
+    # Second resolution must hit disk cache with zero extra downloads
+    m_path2, v_path2 = provider._resolve_model_files()
+    assert (m_path2, v_path2) == (m_path, v_path)
+    assert len(requests_seen) == 2
+
+
 # ── AudioMixer Timeline, Loudnorm & WpmCalibrator Tests ───────────────────────
 
 def test_crossfade_timeline_and_filter_script():
