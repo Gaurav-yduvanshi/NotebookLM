@@ -12,8 +12,10 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field
 
+from app.studio.tts import TTSModelOption as TTSModelOption
+from app.studio.tts import TTSProviderName as TTSProviderName
 
 # ── Shared base ────────────────────────────────────────────────────────────────
 
@@ -127,10 +129,19 @@ class SourceContentResponse(BaseModel):
 # CHAT
 # ─────────────────────────────────────────────────────────────────────────────
 
+class AudioGenerationOptions(BaseModel):
+    tts_provider: TTSProviderName | None = None
+    tts_model: str | None = None
+    target_duration_minutes: float | None = Field(default=None, ge=1.0, le=15.0)
+    custom_instructions: str | None = Field(default=None, max_length=2000)
+    style: str | None = Field(default=None, max_length=64)
+    rules: list[str] = Field(default_factory=list)
+
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4096)
     conversation_id: uuid.UUID | None = None
     source_ids: list[uuid.UUID] | None = None
+    tts_provider: TTSProviderName | None = None
 
 
 class CitationLocator(BaseModel):
@@ -172,6 +183,7 @@ class MessageOut(OrmBase):
 class ArtifactCreateRequest(BaseModel):
     kind: Literal["summary", "faq", "study_guide", "timeline", "audio"]
     source_ids: list[uuid.UUID] = Field(default_factory=list)
+    options: AudioGenerationOptions | None = None
 
 
 class ArtifactCreateResponse(BaseModel):
