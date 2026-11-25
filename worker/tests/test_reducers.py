@@ -556,3 +556,20 @@ async def test_async_generate_studio_artifact_study_guide_and_timeline(db_sessio
     assert tl_content is not None
     assert "events" in tl_content
     assert "eras" in tl_content
+
+
+def test_resolve_max_tokens_preserves_nvidia_budget():
+    from types import SimpleNamespace
+    from app.studio.reducers import _resolve_max_tokens
+
+    nvidia_gw = SimpleNamespace(
+        provider_name="nvidia",
+        config=SimpleNamespace(NVIDIA_MAX_TOKENS=16384),
+    )
+    openai_gw = SimpleNamespace(
+        provider_name="openai",
+        config=SimpleNamespace(NVIDIA_MAX_TOKENS=16384),
+    )
+
+    assert _resolve_max_tokens(nvidia_gw, 3500) == 16384
+    assert _resolve_max_tokens(openai_gw, 3500) == 3500

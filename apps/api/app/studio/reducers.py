@@ -84,6 +84,16 @@ def _clean_json_text(raw_text: str) -> str:
     return text
 
 
+def _resolve_max_tokens(gateway: Any, default_max_tokens: int) -> int:
+    """Keep configured NVIDIA_MAX_TOKENS headroom so thinking models do not truncate JSON."""
+    if getattr(gateway, "provider_name", None) == "nvidia":
+        config = getattr(gateway, "config", None)
+        nvidia_max = getattr(config, "NVIDIA_MAX_TOKENS", default_max_tokens)
+        if isinstance(nvidia_max, int):
+            return max(default_max_tokens, nvidia_max)
+    return default_max_tokens
+
+
 def _extract_source_info(source: Any) -> dict[str, Any]:
     """Extract standard source metadata and map_summary dict from ORM or dict object."""
     sid = str(getattr(source, "id", None) or (source.get("id") if isinstance(source, dict) else "unknown"))
@@ -361,7 +371,7 @@ class ExecutiveSummaryReducer:
             response = await gateway.complete(
                 messages,
                 temperature=0.2,
-                max_tokens=3000,
+                max_tokens=_resolve_max_tokens(gateway, 3000),
             )
             cleaned = _clean_json_text(response.text)
             parsed_dict = json.loads(cleaned)
@@ -606,7 +616,7 @@ class FAQReducer:
             response = await gateway.complete(
                 messages,
                 temperature=0.2,
-                max_tokens=3000,
+                max_tokens=_resolve_max_tokens(gateway, 3000),
             )
             cleaned = _clean_json_text(response.text)
             parsed_dict = json.loads(cleaned)
@@ -996,7 +1006,7 @@ class StudyGuideReducer:
             response = await gateway.complete(
                 messages,
                 temperature=0.2,
-                max_tokens=3500,
+                max_tokens=_resolve_max_tokens(gateway, 3500),
             )
             cleaned = _clean_json_text(response.text)
             parsed_dict = json.loads(cleaned)
@@ -1297,7 +1307,7 @@ class TimelineReducer:
             response = await gateway.complete(
                 messages,
                 temperature=0.2,
-                max_tokens=3500,
+                max_tokens=_resolve_max_tokens(gateway, 3500),
             )
             cleaned = _clean_json_text(response.text)
             parsed_dict = json.loads(cleaned)

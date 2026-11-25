@@ -233,3 +233,37 @@ def test_clean_json_text_markdown_fences() -> None:
 
     plain = '{"thesis": "Direct json"}'
     assert _clean_json_text(plain) == plain
+
+
+@pytest.mark.asyncio
+async def test_map_summary_preserves_nvidia_max_tokens_budget() -> None:
+    """Verifies SourceSummarizer preserves NVIDIA_MAX_TOKENS headroom for reasoning models."""
+    from types import SimpleNamespace
+
+    mock_gateway = MagicMock()
+    mock_gateway.provider_name = "nvidia"
+    mock_gateway.config = SimpleNamespace(NVIDIA_MAX_TOKENS=16384)
+    mock_gateway.complete = AsyncMock(
+        return_value=LLMResponse(
+            text=json.dumps({
+                "thesis": "Compact thesis.",
+                "themes": ["Theme A"],
+                "entities": ["Entity A"],
+                "key_points": ["Point 1"],
+                "summary": "Summary content.",
+            }),
+            provider="nvidia",
+            model="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+            usage=TokenUsage(50, 50, 100, 0.0, False, False),
+        )
+    )
+
+    chunks = [make_dummy_parent_chunk(0, "Test chunk content.")]
+    summarizer = SourceSummarizer(gateway=mock_gateway)
+    await summarizer.generate_map_summary(
+        source_title="Test Doc",
+        parent_chunks=chunks,
+        total_chunks=1,
+    )
+
+    assert mock_gateway.complete.call_args.kwargs["max_tokens"] == 16384

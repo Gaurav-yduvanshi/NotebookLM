@@ -376,10 +376,16 @@ class SourceSummarizer:
 
         try:
             gateway = self._get_gateway()
+            max_tokens = MAX_SUMMARY_TOKENS + 400
+            if getattr(gateway, "provider_name", None) == "nvidia":
+                config = getattr(gateway, "config", None)
+                nvidia_max = getattr(config, "NVIDIA_MAX_TOKENS", max_tokens)
+                if isinstance(nvidia_max, int):
+                    max_tokens = max(max_tokens, nvidia_max)
             response = await gateway.complete(
                 messages,
                 temperature=0.2,
-                max_tokens=MAX_SUMMARY_TOKENS + 400,  # Room for JSON structure + 400-token summary
+                max_tokens=max_tokens,  # Room for reasoning + JSON structure + 400-token summary
             )
 
             cleaned_json = _clean_json_text(response.text)
