@@ -24,6 +24,12 @@ from typing import Any, Sequence
 from pydantic import BaseModel, Field
 import structlog
 
+from app.core.prompt_security import (
+    UNTRUSTED_DATA_SECURITY_DIRECTIVE,
+    escape_xml_attr,
+    inspect_prompt_injection_signals,
+    sanitize_untrusted_text,
+)
 from worker.ingestion.tokens import count_tokens
 
 log = structlog.get_logger(__name__)
@@ -74,7 +80,9 @@ MAP_SUMMARY_SYSTEM_PROMPT = (
     "Your task is to generate a structured, highly factual, and dense ~400-token per-source "
     "map summary for document synthesis and Studio artifact generation. "
     "You must return ONLY a strictly valid JSON object matching the requested schema. "
-    "Do NOT wrap the output in markdown code fences (```json ... ```) or include conversational commentary."
+    "Do NOT wrap the output in markdown code fences (```json ... ```) or include "
+    "conversational commentary.\n"
+    f"{UNTRUSTED_DATA_SECURITY_DIRECTIVE}"
 )
 
 
@@ -323,12 +331,22 @@ class SourceSummarizer:
         return self._gateway
 
     def _build_user_prompt(self, source_title: str, excerpt: str) -> str:
+        scan = inspect_prompt_injection_signals(f"{source_title}\n{excerpt}")
+        if scan.detected:
+            log.warning(
+                "prompt_security.summarizer_injection_signal_quarantined",
+                source_title=source_title,
+                risk_level=scan.risk_level,
+                categories=list(scan.matched_categories),
+            )
+        safe_title = escape_xml_attr(source_title)
+        safe_excerpt = sanitize_untrusted_text(excerpt)
         return (
-            f"Document Title: {source_title}\n\n"
+            f"Document Title: {safe_title}\n\n"
             f"Below is a representative excerpt of the source document:\n"
-            f"----------------------------------------\n"
-            f"{excerpt}\n"
-            f"----------------------------------------\n\n"
+            f'<source_document title="{safe_title}">\n'
+            f"{safe_excerpt}\n"
+            f"</source_document>\n\n"
             "Please analyze the excerpt and output a JSON object strictly adhering to this schema:\n"
             "{\n"
             '  "thesis": "<1-2 sentence core thesis or central objective of the source (~30-50 tokens)>",\n'

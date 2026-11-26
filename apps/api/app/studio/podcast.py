@@ -27,11 +27,15 @@ import structlog
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
+from app.core.prompt_security import (
+    UNTRUSTED_DATA_SECURITY_DIRECTIVE,
+    sanitize_untrusted_text,
+)
 from app.studio.reducers import (
     SourceAttribution,
     _clean_json_text,
-    _extract_source_info,
     _resolve_max_tokens,
+    build_quarantined_sources_xml,
     count_tokens,
 )
 
@@ -191,7 +195,8 @@ PODCAST_SYSTEM_PROMPT = (
     "3. Put delivery cues ONLY inside each turn's `prosody` JSON object.\n"
     "4. Respect the exact total word budget and turn count range.\n"
     "5. Follow any rules in <user_command_rules> for style, focus, audience, and structure while keeping "
-    "all factual claims strictly grounded in <source> and <focused_excerpts>."
+    "all factual claims strictly grounded in <source> and <focused_excerpts>.\n"
+    f"6. {UNTRUSTED_DATA_SECURITY_DIRECTIVE}"
 )
 
 
@@ -215,30 +220,14 @@ class PodcastDialogueReducer:
         sources: Sequence[Any],
         extra_excerpts: Sequence[str] | None = None,
     ) -> tuple[str, list[dict[str, Any]]]:
-        extracted: list[dict[str, Any]] = [_extract_source_info(s) for s in sources]
-        blocks: list[str] = []
-
-        for s in extracted:
-            themes_str = ", ".join(s["themes"]) if s["themes"] else "General"
-            entities_str = ", ".join(s["entities"]) if s["entities"] else "None listed"
-            key_pts_str = (
-                "\n".join(f"  - {kp}" for kp in s["key_points"])
-                if s["key_points"]
-                else "  - Key points derived from summary"
-            )
-            blocks.append(
-                f'<source id="{s["id"]}" title="{s["title"]}">\n'
-                f'  <thesis>{s["thesis"]}</thesis>\n'
-                f'  <themes>{themes_str}</themes>\n'
-                f'  <entities>{entities_str}</entities>\n'
-                f'  <key_points>\n{key_pts_str}\n  </key_points>\n'
-                f'  <summary>{s["summary"]}</summary>\n'
-                f"</source>"
-            )
+        sources_xml, extracted = build_quarantined_sources_xml(
+            sources, include_entities=True
+        )
+        blocks: list[str] = [sources_xml] if sources_xml else []
 
         if extra_excerpts:
             excerpt_xml = "\n".join(
-                f'  <excerpt index="{i + 1}">{ex.strip()}</excerpt>'
+                f'  <excerpt index="{i + 1}">{sanitize_untrusted_text(ex.strip())}</excerpt>'
                 for i, ex in enumerate(extra_excerpts)
                 if ex and ex.strip()
             )
@@ -260,10 +249,12 @@ class PodcastDialogueReducer:
         min_turns: int,
         max_turns: int,
     ) -> str:
-        titles_str = ", ".join(f'"{t}"' for t in source_titles)
+        titles_str = ", ".join(f'"{sanitize_untrusted_text(t)}"' for t in source_titles)
         rules_block = ""
         if applied_rules:
-            formatted_rules = "\n".join(f"- {rule}" for rule in applied_rules)
+            formatted_rules = "\n".join(
+                f"- {sanitize_untrusted_text(rule)}" for rule in applied_rules
+            )
             rules_block = (
                 "\n<user_command_rules>\n"
                 f"{formatted_rules}\n"

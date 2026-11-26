@@ -22,6 +22,11 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from app.core.rate_limit import (
+    InMemoryTokenBucketBackend,
+    RateLimiter,
+    get_rate_limiter,
+)
 from app.db.session import get_db
 from app.main import app
 from app.models.orm import Base
@@ -81,11 +86,14 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
+    isolated_limiter = RateLimiter(backend=InMemoryTokenBucketBackend())
     app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_rate_limiter] = lambda: isolated_limiter
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as ac:
         yield ac
+    await isolated_limiter.aclose()
     app.dependency_overrides.clear()
 
 

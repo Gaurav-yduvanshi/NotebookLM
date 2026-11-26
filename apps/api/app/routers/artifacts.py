@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.deps import get_current_user
+from app.core.rate_limit import rate_limit_user
 from app.db.session import get_db
 from app.models.orm import User
 from app.models.schemas import (
@@ -57,6 +58,7 @@ async def trigger_artifact_generation(
     id: uuid.UUID,
     body: ArtifactCreateRequest,
     current_user: User = Depends(get_current_user),
+    _: None = Depends(rate_limit_user("artifact")),
     db: AsyncSession = Depends(get_db),
 ) -> ArtifactCreateResponse:
     """

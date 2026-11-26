@@ -1,4 +1,4 @@
-.PHONY: help up up-cpu up-gpu build build-cpu build-gpu down logs ps test eval
+.PHONY: help up up-cpu up-gpu build build-cpu build-gpu down logs ps test eval redteam security-test
 
 help:
 	@echo "NotebookLM Clone - Service Management"
@@ -13,6 +13,8 @@ help:
 	@echo "  make ps          - Show running containers"
 	@echo "  make test        - Run test suite"
 	@echo "  make eval        - Run Day 22 120-pair RAG evaluation CI gate"
+	@echo "  make redteam     - Run Day 23 prompt-injection red-team suite"
+	@echo "  make security-test - Run Day 23 rate-limiter, cross-tenant, and red-team suites"
 
 up: up-cpu
 
@@ -46,3 +48,9 @@ test:
 
 eval:
 	FAST_EMBEDDING_FALLBACK=1 $(PYTHON_BIN) -m eval.run_eval --show-failures
+
+redteam:
+	FAST_EMBEDDING_FALLBACK=1 $(PYTHON_BIN) -m eval.red_team --show-cases
+
+security-test:
+	FAST_EMBEDDING_FALLBACK=1 $(PYTHON_BIN) -m pytest apps/api/tests/test_rate_limiter.py apps/api/tests/test_cross_tenant_security.py apps/api/tests/test_prompt_injection_redteam.py apps/api/tests/test_prompt_builder.py apps/api/tests/test_security.py eval/tests/test_red_team.py -v

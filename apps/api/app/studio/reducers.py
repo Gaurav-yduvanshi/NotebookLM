@@ -30,6 +30,13 @@ from typing import Any, Sequence
 from pydantic import BaseModel, Field
 import structlog
 
+from app.core.prompt_security import (
+    UNTRUSTED_DATA_SECURITY_DIRECTIVE,
+    escape_xml_attr,
+    inspect_prompt_injection_signals,
+    sanitize_untrusted_text,
+)
+
 log = structlog.get_logger(__name__)
 
 
@@ -114,6 +121,67 @@ def _extract_source_info(source: Any) -> dict[str, Any]:
     }
 
 
+def build_quarantined_sources_xml(
+    sources: Sequence[Any],
+    *,
+    include_entities: bool = True,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Serialize source summaries into escaped, injection-quarantined <source> XML blocks."""
+    extracted: list[dict[str, Any]] = [_extract_source_info(s) for s in sources]
+    context_blocks: list[str] = []
+
+    for s in extracted:
+        raw_blob = "\n".join(
+            [
+                str(s["title"]),
+                str(s["thesis"]),
+                str(s["summary"]),
+                *(str(kp) for kp in s["key_points"]),
+            ]
+        )
+        scan = inspect_prompt_injection_signals(raw_blob)
+        if scan.detected:
+            log.warning(
+                "prompt_security.studio_source_injection_quarantined",
+                source_id=s["id"],
+                risk_level=scan.risk_level,
+                categories=list(scan.matched_categories),
+            )
+
+        safe_id = escape_xml_attr(str(s["id"]))
+        safe_title = escape_xml_attr(str(s["title"]))
+        safe_thesis = sanitize_untrusted_text(str(s["thesis"]))
+        safe_themes = ", ".join(
+            sanitize_untrusted_text(str(th)) for th in s["themes"]
+        ) if s["themes"] else "General"
+        safe_key_pts = (
+            "\n".join(f"  - {sanitize_untrusted_text(str(kp))}" for kp in s["key_points"])
+            if s["key_points"]
+            else "  - No bullet points available"
+        )
+        safe_summary = sanitize_untrusted_text(str(s["summary"]))
+
+        entities_line = ""
+        if include_entities:
+            safe_entities = ", ".join(
+                sanitize_untrusted_text(str(ent)) for ent in s["entities"]
+            ) if s["entities"] else "None listed"
+            entities_line = f"  <entities>{safe_entities}</entities>\n"
+
+        block = (
+            f'<source id="{safe_id}" title="{safe_title}">\n'
+            f"  <thesis>{safe_thesis}</thesis>\n"
+            f"  <themes>{safe_themes}</themes>\n"
+            f"{entities_line}"
+            f"  <key_points>\n{safe_key_pts}\n  </key_points>\n"
+            f"  <summary>{safe_summary}</summary>\n"
+            f"</source>"
+        )
+        context_blocks.append(block)
+
+    return "\n\n".join(context_blocks), extracted
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # COMMON ATTRIBUTION SCHEMA
 # ─────────────────────────────────────────────────────────────────────────────
@@ -179,7 +247,9 @@ EXECUTIVE_SUMMARY_SYSTEM_PROMPT = (
     "Your objective is to read precomputed source map summaries and perform a comprehensive "
     "Reduce-phase synthesis, producing an authoritative, unified Executive Summary. "
     "You must return ONLY a strictly valid JSON object matching the requested schema. "
-    "Do NOT wrap the output in markdown code fences (```json ... ```) or include conversational commentary."
+    "Do NOT wrap the output in markdown code fences (```json ... ```) or include "
+    "conversational commentary.\n"
+    f"{UNTRUSTED_DATA_SECURITY_DIRECTIVE}"
 )
 
 
@@ -196,26 +266,7 @@ class ExecutiveSummaryReducer:
         return self._gateway
 
     def _build_context(self, sources: Sequence[Any]) -> tuple[str, list[dict[str, Any]]]:
-        extracted: list[dict[str, Any]] = [_extract_source_info(s) for s in sources]
-        context_blocks: list[str] = []
-
-        for s in extracted:
-            themes_str = ", ".join(s["themes"]) if s["themes"] else "General"
-            entities_str = ", ".join(s["entities"]) if s["entities"] else "None listed"
-            key_pts_str = "\n".join(f"  - {kp}" for kp in s["key_points"]) if s["key_points"] else "  - No bullet points available"
-
-            block = (
-                f'<source id="{s["id"]}" title="{s["title"]}">\n'
-                f'  <thesis>{s["thesis"]}</thesis>\n'
-                f'  <themes>{themes_str}</themes>\n'
-                f'  <entities>{entities_str}</entities>\n'
-                f'  <key_points>\n{key_pts_str}\n  </key_points>\n'
-                f'  <summary>{s["summary"]}</summary>\n'
-                f'</source>'
-            )
-            context_blocks.append(block)
-
-        return "\n\n".join(context_blocks), extracted
+        return build_quarantined_sources_xml(sources, include_entities=True)
 
     def _build_user_prompt(self, context_str: str, source_titles: list[str]) -> str:
         titles_str = ", ".join(f'"{t}"' for t in source_titles)
@@ -459,7 +510,9 @@ FAQ_SYSTEM_PROMPT = (
     "Reduce-phase synthesis, curating a high-value Frequently Asked Questions (FAQ) guide. "
     "Each FAQ pair must address an insightful question that stakeholders, engineers, or researchers would ask. "
     "You must return ONLY a strictly valid JSON object matching the requested schema. "
-    "Do NOT wrap the output in markdown code fences (```json ... ```) or include conversational commentary."
+    "Do NOT wrap the output in markdown code fences (```json ... ```) or include "
+    "conversational commentary.\n"
+    f"{UNTRUSTED_DATA_SECURITY_DIRECTIVE}"
 )
 
 
@@ -476,24 +529,7 @@ class FAQReducer:
         return self._gateway
 
     def _build_context(self, sources: Sequence[Any]) -> tuple[str, list[dict[str, Any]]]:
-        extracted: list[dict[str, Any]] = [_extract_source_info(s) for s in sources]
-        context_blocks: list[str] = []
-
-        for s in extracted:
-            themes_str = ", ".join(s["themes"]) if s["themes"] else "General"
-            key_pts_str = "\n".join(f"  - {kp}" for kp in s["key_points"]) if s["key_points"] else "  - No bullet points available"
-
-            block = (
-                f'<source id="{s["id"]}" title="{s["title"]}">\n'
-                f'  <thesis>{s["thesis"]}</thesis>\n'
-                f'  <themes>{themes_str}</themes>\n'
-                f'  <key_points>\n{key_pts_str}\n  </key_points>\n'
-                f'  <summary>{s["summary"]}</summary>\n'
-                f'</source>'
-            )
-            context_blocks.append(block)
-
-        return "\n\n".join(context_blocks), extracted
+        return build_quarantined_sources_xml(sources, include_entities=False)
 
     def _build_user_prompt(self, context_str: str, source_titles: list[str]) -> str:
         titles_str = ", ".join(f'"{t}"' for t in source_titles)
@@ -753,7 +789,9 @@ STUDY_GUIDE_SYSTEM_PROMPT = (
     "The study guide must include an overview, glossary, core concepts, practice quiz questions with answer explanations, "
     "and essay discussion prompts. Every section must reference contributing source titles. "
     "You must return ONLY a strictly valid JSON object matching the requested schema. "
-    "Do NOT wrap the output in markdown code fences (```json ... ```) or include conversational commentary."
+    "Do NOT wrap the output in markdown code fences (```json ... ```) or include "
+    "conversational commentary.\n"
+    f"{UNTRUSTED_DATA_SECURITY_DIRECTIVE}"
 )
 
 
@@ -773,26 +811,7 @@ class StudyGuideReducer:
         return self._gateway
 
     def _build_context(self, sources: Sequence[Any]) -> tuple[str, list[dict[str, Any]]]:
-        extracted: list[dict[str, Any]] = [_extract_source_info(s) for s in sources]
-        context_blocks: list[str] = []
-
-        for s in extracted:
-            themes_str = ", ".join(s["themes"]) if s["themes"] else "General"
-            entities_str = ", ".join(s["entities"]) if s["entities"] else "None listed"
-            key_pts_str = "\n".join(f"  - {kp}" for kp in s["key_points"]) if s["key_points"] else "  - No bullet points available"
-
-            block = (
-                f'<source id="{s["id"]}" title="{s["title"]}">\n'
-                f'  <thesis>{s["thesis"]}</thesis>\n'
-                f'  <themes>{themes_str}</themes>\n'
-                f'  <entities>{entities_str}</entities>\n'
-                f'  <key_points>\n{key_pts_str}\n  </key_points>\n'
-                f'  <summary>{s["summary"]}</summary>\n'
-                f'</source>'
-            )
-            context_blocks.append(block)
-
-        return "\n\n".join(context_blocks), extracted
+        return build_quarantined_sources_xml(sources, include_entities=True)
 
     def _build_user_prompt(self, context_str: str, source_titles: list[str]) -> str:
         titles_str = ", ".join(f'"{t}"' for t in source_titles)
@@ -1110,7 +1129,9 @@ TIMELINE_SYSTEM_PROMPT = (
     "Identify key historical dates, developmental phases, architectural milestones, or procedural transitions. "
     "Group events into thematic eras, explain their technical or historical significance, and reference source titles. "
     "You must return ONLY a strictly valid JSON object matching the requested schema. "
-    "Do NOT wrap the output in markdown code fences (```json ... ```) or include conversational commentary."
+    "Do NOT wrap the output in markdown code fences (```json ... ```) or include "
+    "conversational commentary.\n"
+    f"{UNTRUSTED_DATA_SECURITY_DIRECTIVE}"
 )
 
 
@@ -1130,24 +1151,7 @@ class TimelineReducer:
         return self._gateway
 
     def _build_context(self, sources: Sequence[Any]) -> tuple[str, list[dict[str, Any]]]:
-        extracted: list[dict[str, Any]] = [_extract_source_info(s) for s in sources]
-        context_blocks: list[str] = []
-
-        for s in extracted:
-            themes_str = ", ".join(s["themes"]) if s["themes"] else "General"
-            key_pts_str = "\n".join(f"  - {kp}" for kp in s["key_points"]) if s["key_points"] else "  - No bullet points available"
-
-            block = (
-                f'<source id="{s["id"]}" title="{s["title"]}">\n'
-                f'  <thesis>{s["thesis"]}</thesis>\n'
-                f'  <themes>{themes_str}</themes>\n'
-                f'  <key_points>\n{key_pts_str}\n  </key_points>\n'
-                f'  <summary>{s["summary"]}</summary>\n'
-                f'</source>'
-            )
-            context_blocks.append(block)
-
-        return "\n\n".join(context_blocks), extracted
+        return build_quarantined_sources_xml(sources, include_entities=False)
 
     def _build_user_prompt(self, context_str: str, source_titles: list[str]) -> str:
         titles_str = ", ".join(f'"{t}"' for t in source_titles)
