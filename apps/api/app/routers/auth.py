@@ -10,7 +10,7 @@ Security notes:
   - Passwords are hashed with Argon2id before storage.
   - Constant-time comparison via argon2-cffi prevents timing oracle attacks.
   - Duplicate email returns HTTP 409 (not 400) to avoid leaking which step failed.
-  - No rate limiting here; add Redis token-bucket middleware in Week 5.
+  - Protected by IP-scoped Redis token-bucket rate limiters (`auth_register`, `auth_login`).
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.rate_limit import rate_limit_ip
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.session import get_db
 from app.models.orm import User
@@ -42,6 +43,7 @@ router = APIRouter()
 )
 async def register(
     body: RegisterRequest,
+    _: None = Depends(rate_limit_ip("auth_register")),
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
     """
@@ -91,6 +93,7 @@ async def register(
 )
 async def login(
     body: LoginRequest,
+    _: None = Depends(rate_limit_ip("auth_login")),
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
     """
