@@ -67,8 +67,13 @@ class PreloadedContext:
 async def preload_parent_context(
     session: AsyncSession,
     reranked_chunks: list[RerankedChunk],
+    *,
+    notebook_id: uuid.UUID | None = None,
 ) -> PreloadedContext:
     """Deduplicate top child chunks by parent and preload all sibling child chunks.
+
+    When ``notebook_id`` is provided, enforces strict tenant/notebook boundary
+    filtering both on candidate chunks and in SQL queries.
 
     Returns:
         PreloadedContext containing:
@@ -78,7 +83,12 @@ async def preload_parent_context(
         - `child_to_parent_index`: lookup from child chunk UUID to citation index.
         - `parent_id_to_citation_index`: lookup from parent UUID to citation index.
     """
-    if not reranked_chunks:
+    scoped_chunks = (
+        [item for item in reranked_chunks if item.chunk.notebook_id == notebook_id]
+        if notebook_id is not None
+        else reranked_chunks
+    )
+    if not scoped_chunks:
         return PreloadedContext(
             parents=[],
             parent_to_children={},
@@ -90,7 +100,7 @@ async def preload_parent_context(
     seen_parents: set[uuid.UUID] = set()
     deduped_candidates: list[tuple[uuid.UUID, uuid.UUID, float]] = []
 
-    for item in reranked_chunks:
+    for item in scoped_chunks:
         parent_id = item.chunk.parent_id
         if parent_id not in seen_parents:
             seen_parents.add(parent_id)
@@ -115,10 +125,16 @@ async def preload_parent_context(
         if is_sqlite
         else parent_ids
     )
+    nb_params = (
+        [notebook_id.hex, str(notebook_id)]
+        if (is_sqlite and notebook_id is not None)
+        else notebook_id
+    )
 
     # 2. Fetch parent chunks with source title
     if is_sqlite:
-        parent_stmt = text("""
+        nb_clause_p = "AND p.notebook_id IN :notebook_ids" if notebook_id is not None else ""
+        parent_stmt = text(f"""
             SELECT p.id,
                    p.source_id,
                    p.notebook_id,
@@ -132,9 +148,13 @@ async def preload_parent_context(
             FROM parent_chunks p
             JOIN sources s ON s.id = p.source_id
             WHERE p.id IN :parent_ids
+              {nb_clause_p}
         """).bindparams(bindparam("parent_ids", expanding=True))
+        if notebook_id is not None:
+            parent_stmt = parent_stmt.bindparams(bindparam("notebook_ids", expanding=True))
     else:
-        parent_stmt = text("""
+        nb_clause_p = "AND p.notebook_id = :notebook_id" if notebook_id is not None else ""
+        parent_stmt = text(f"""
             SELECT p.id,
                    p.source_id,
                    p.notebook_id,
@@ -148,16 +168,24 @@ async def preload_parent_context(
             FROM parent_chunks p
             JOIN sources s ON s.id = p.source_id
             WHERE p.id = ANY(CAST(:parent_ids AS uuid[]))
+              {nb_clause_p}
         """)
+    query_params: dict[str, Any] = {"parent_ids": p_params}
+    if notebook_id is not None:
+        if is_sqlite:
+            query_params["notebook_ids"] = nb_params
+        else:
+            query_params["notebook_id"] = nb_params
     parent_rows = (
-        await session.execute(parent_stmt, {"parent_ids": p_params})
+        await session.execute(parent_stmt, query_params)
     ).mappings().all()
 
     parent_row_by_id = {uuid.UUID(str(row["id"])): row for row in parent_rows}
 
     # 3. Fetch all sibling child chunks for these parents, ordered by ordinal
     if is_sqlite:
-        child_stmt = text("""
+        nb_clause_c = "AND notebook_id IN :notebook_ids" if notebook_id is not None else ""
+        child_stmt = text(f"""
             SELECT id,
                    parent_id,
                    source_id,
@@ -173,10 +201,14 @@ async def preload_parent_context(
                    timestamp_end
             FROM child_chunks
             WHERE parent_id IN :parent_ids
+              {nb_clause_c}
             ORDER BY parent_id, ordinal ASC
         """).bindparams(bindparam("parent_ids", expanding=True))
+        if notebook_id is not None:
+            child_stmt = child_stmt.bindparams(bindparam("notebook_ids", expanding=True))
     else:
-        child_stmt = text("""
+        nb_clause_c = "AND notebook_id = :notebook_id" if notebook_id is not None else ""
+        child_stmt = text(f"""
             SELECT id,
                    parent_id,
                    source_id,
@@ -192,10 +224,11 @@ async def preload_parent_context(
                    timestamp_end
             FROM child_chunks
             WHERE parent_id = ANY(CAST(:parent_ids AS uuid[]))
+              {nb_clause_c}
             ORDER BY parent_id, ordinal ASC
         """)
     child_rows = (
-        await session.execute(child_stmt, {"parent_ids": p_params})
+        await session.execute(child_stmt, query_params)
     ).mappings().all()
 
     # 4. Construct ParentContext list in deduplicated rank order
@@ -206,11 +239,22 @@ async def preload_parent_context(
         row = parent_row_by_id.get(pid)
         if not row:
             continue
-        citation_index, primary_child_id, best_score = parent_rank_info[pid]
-        parent_id_to_citation_index[pid] = citation_index
         p_id = uuid.UUID(str(row["id"])) if not isinstance(row["id"], uuid.UUID) else row["id"]
-        s_id = uuid.UUID(str(row["source_id"])) if not isinstance(row["source_id"], uuid.UUID) else row["source_id"]
-        nb_id = uuid.UUID(str(row["notebook_id"])) if not isinstance(row["notebook_id"], uuid.UUID) else row["notebook_id"]
+        s_id = (
+            uuid.UUID(str(row["source_id"]))
+            if not isinstance(row["source_id"], uuid.UUID)
+            else row["source_id"]
+        )
+        nb_id = (
+            uuid.UUID(str(row["notebook_id"]))
+            if not isinstance(row["notebook_id"], uuid.UUID)
+            else row["notebook_id"]
+        )
+        if notebook_id is not None and nb_id != notebook_id:
+            continue
+        citation_index = len(parents) + 1
+        _, primary_child_id, best_score = parent_rank_info[pid]
+        parent_id_to_citation_index[pid] = citation_index
         parents.append(
             ParentContext(
                 citation_index=citation_index,
