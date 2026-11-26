@@ -56,9 +56,12 @@ def infer_source_type(filename: str, mime_type: str) -> str:
 
 
 def sanitize_filename(filename: str) -> str:
-    """Sanitize filename to prevent path traversal or unwanted characters."""
-    clean = re.sub(r"[^\w\s\.-]", "_", filename).strip()
-    return clean or "uploaded_document"
+    """Sanitize filename to prevent path traversal, dot-only names, or unsafe chars."""
+    basename = re.split(r"[/\\]", filename or "")[-1]
+    clean = re.sub(r"[^\w\s\.-]", "_", basename).strip().lstrip(".")
+    if not clean or set(clean) <= {"."}:
+        return "uploaded_document"
+    return clean[:255]
 
 
 async def create_upload_url(

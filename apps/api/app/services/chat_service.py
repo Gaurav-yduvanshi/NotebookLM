@@ -119,14 +119,15 @@ class ChatService:
             )
 
         # 2. Validate selected source IDs belong to this notebook
-        if source_ids is not None and len(source_ids) > 0:
+        unique_source_ids = list(dict.fromkeys(source_ids)) if source_ids is not None else None
+        if unique_source_ids:
             stmt = select(Source.id).where(
                 Source.notebook_id == notebook_id,
-                Source.id.in_(source_ids),
+                Source.id.in_(unique_source_ids),
             )
             res = await db.execute(stmt)
             found_ids = set(res.scalars().all())
-            if len(found_ids) != len(source_ids):
+            if len(found_ids) != len(unique_source_ids):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="One or more selected sources do not belong to this notebook",
@@ -596,7 +597,11 @@ class ChatService:
             return
 
         # 12. Preload distinct parent contexts & sibling children
-        preloaded = await preload_parent_context(db, rerank_result.chunks)
+        preloaded = await preload_parent_context(
+            db,
+            rerank_result.chunks,
+            notebook_id=ctx.notebook_id,
+        )
 
         if not preloaded.parents:
             ttft_ms = round((time.perf_counter() - overall_start) * 1000)
