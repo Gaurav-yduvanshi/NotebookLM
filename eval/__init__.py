@@ -1,6 +1,29 @@
-"""Evaluation package for Day 21+ RAG dataset, corpus loaders, and validation."""
+"""Evaluation package for Day 21+ RAG dataset, corpus loaders, metrics, and runner."""
 from __future__ import annotations
 
+from eval.metrics import (
+    CaseEvalResult,
+    CIGateCheck,
+    CIGateReport,
+    CIGateThresholds,
+    CitationRecord,
+    EvalSummaryReport,
+    LatencyMetrics,
+    RetrievedEvidenceItem,
+    SliceMetrics,
+    build_summary_report,
+    compute_citation_precision,
+    compute_claim_faithfulness,
+    compute_fact_coverage,
+    compute_recall_and_mrr,
+    evaluate_ci_gate,
+    evaluate_unanswerable_response,
+    extract_factual_claims,
+    format_console_summary,
+    is_grounded_refusal,
+    matches_gold_span,
+    score_claim_support,
+)
 from eval.schema import (
     ConversationTurn,
     CorpusManifest,
@@ -17,6 +40,11 @@ from eval.schema import (
 )
 
 __all__ = [
+    "CIGateCheck",
+    "CIGateReport",
+    "CIGateThresholds",
+    "CaseEvalResult",
+    "CitationRecord",
     "ConversationTurn",
     "CorpusManifest",
     "DatasetLanguage",
@@ -25,8 +53,24 @@ __all__ = [
     "DifficultyLevel",
     "DocumentSourceSpec",
     "EvalDataset",
+    "EvalSummaryReport",
     "GoldEvidenceSpan",
+    "LatencyMetrics",
     "QACategory",
     "QAEvalCase",
+    "RetrievedEvidenceItem",
+    "SliceMetrics",
     "SourceFormatType",
+    "build_summary_report",
+    "compute_citation_precision",
+    "compute_claim_faithfulness",
+    "compute_fact_coverage",
+    "compute_recall_and_mrr",
+    "evaluate_ci_gate",
+    "evaluate_unanswerable_response",
+    "extract_factual_claims",
+    "format_console_summary",
+    "is_grounded_refusal",
+    "matches_gold_span",
+    "score_claim_support",
 ]
