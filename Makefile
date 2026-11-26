@@ -39,4 +39,4 @@ ps:
 	docker compose ps
 
 test:
-	FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests apps/api/tests -v
+	FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests apps/api/tests eval/tests -v
