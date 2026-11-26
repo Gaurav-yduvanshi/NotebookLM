@@ -50,6 +50,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     if not sentence_transformers_available:
         log.error("rag_model_dependency_missing", dependency="sentence-transformers")
     yield
+    rate_limiter = getattr(app.state, "rate_limiter", None)
+    if rate_limiter is not None:
+        await rate_limiter.aclose()
+        app.state.rate_limiter = None
     log.info("Shutting down NotebookLM Clone API")
 
 
@@ -73,7 +77,13 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Request-Id"],
+    expose_headers=[
+        "X-Request-Id",
+        "X-RateLimit-Limit",
+        "X-RateLimit-Remaining",
+        "X-RateLimit-Reset",
+        "Retry-After",
+    ],
 )
 
 
@@ -88,6 +98,10 @@ async def trace_id_middleware(request: Request, call_next) -> Response:  # type:
     response: Response = await call_next(request)
     latency_ms = (time.perf_counter() - start) * 1000
     response.headers["X-Request-Id"] = rid
+    rate_headers = getattr(request.state, "rate_limit_headers", None)
+    if isinstance(rate_headers, dict):
+        for header_name, header_val in rate_headers.items():
+            response.headers.setdefault(header_name, header_val)
     log.info(
         "http_request",
         method=request.method,
