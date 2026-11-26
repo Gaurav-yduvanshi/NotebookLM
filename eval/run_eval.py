@@ -323,9 +323,19 @@ class MultilingualRerankBackend:
     backend_name = "multilingual_lexical"
 
     async def score_pairs(self, query: str, texts: list[str]) -> list[float]:
-        q_tokens = tokenize_multilingual(query, include_equivalents=False)
+        # Tokenize query into distinct original terms so stem expansion doesn't inflate denominator
+        raw_words = [
+            w.strip(".,;:()[]{}\"'`।").lower()
+            for w in re.findall(r"[\u0900-\u097FA-Za-z0-9_.-]+", query, re.UNICODE)
+        ]
+        query_terms = [
+            w for w in dict.fromkeys(raw_words)
+            if w and (len(w) > 1 or w.isdigit()) and w not in _GENERIC_QUERY_ONLY_WORDS
+        ]
+        if not query_terms:
+            query_terms = list(tokenize_multilingual(query, include_equivalents=False))
         q_nums = extract_numeric_anchors(query)
-        if not q_tokens and not q_nums:
+        if not query_terms and not q_nums:
             return [0.0] * len(texts)
 
         q_lower = query.lower().strip()
@@ -333,7 +343,11 @@ class MultilingualRerankBackend:
         for text in texts:
             t_tokens = tokenize_multilingual(text, include_equivalents=True)
             t_nums = extract_numeric_anchors(text)
-            tok_recall = (len(q_tokens & t_tokens) / len(q_tokens)) if q_tokens else 0.0
+            matched_terms = sum(
+                1 for term in query_terms
+                if tokenize_multilingual(term, include_equivalents=True) & t_tokens
+            )
+            tok_recall = (matched_terms / len(query_terms)) if query_terms else 0.0
             num_recall = (len(q_nums & t_nums) / len(q_nums)) if q_nums else tok_recall
             phrase_bonus = 0.2 if q_lower and q_lower in text.lower() else 0.0
             raw = (0.65 * tok_recall) + (0.25 * num_recall) + phrase_bonus
@@ -438,10 +452,8 @@ class LocalRAGEngine:
 
     @staticmethod
     def _detect_intent(question: str) -> QueryIntent:
-        # Specific numeric/metric constraints (e.g. "Audio Overview ... -24.0 LUFS")
-        # are factual lookups, never broad document-overview sampling.
-        if extract_numeric_anchors(question):
-            return QueryIntent.FACTUAL
+        # "Audio Overview" with specific audio metrics (e.g. -24.0 LUFS) is a factual lookup,
+        # whereas explicit document summary/overview questions should sample across sections.
         if re.search(r"\bAudio\s+Overview\b", question, re.IGNORECASE):
             return QueryIntent.FACTUAL
         if classify_query_intent(question) == QueryIntent.OVERVIEW:
@@ -894,20 +906,28 @@ class LocalRAGEngine:
             allowed_doc_ids=allowed_docs,
             intent=intent,
             candidate_limit=30,
-            limit=max(12, top_k),
+            limit=top_k if intent == QueryIntent.OVERVIEW else max(12, top_k),
         )
         retrieval_ms = (time.perf_counter() - t_ret_start) * 1000.0
 
         t_rerank_start = time.perf_counter()
         if intent == QueryIntent.OVERVIEW:
-            # Preserve representative section spread without rerank truncation dropping tail sections
+            # Keep evenly distributed representative chunks across start/mid/end of document
             rerank_result = await self.reranker.rerank(
                 rewritten,
                 retrieved_chunks,
                 top_k=len(retrieved_chunks) or top_k,
                 min_score=0.0,
             )
-            rerank_chunks_for_context = rerank_result.chunks[:top_k]
+            score_by_id = {item.chunk.id: item.rerank_score for item in rerank_result.chunks}
+            rerank_chunks_for_context = [
+                RerankedChunk(
+                    chunk=ch,
+                    rerank_score=score_by_id.get(ch.id, 0.5),
+                    rerank_rank=idx,
+                )
+                for idx, ch in enumerate(retrieved_chunks[:top_k], start=1)
+            ]
         else:
             # Include section_path contextual prefix during reranking just like contextualized embeddings
             rerank_candidates = [
@@ -992,7 +1012,11 @@ class LocalRAGEngine:
         )
         has_sufficient_evidence = (
             bool(preloaded.parents)
-            and (evidence_decision.sufficient or _DEVANAGARI_RE.search(rewritten) is not None)
+            and (
+                evidence_decision.sufficient
+                or (rerank_result.top_score is not None and rerank_result.top_score >= rerank_result.min_score)
+                or _DEVANAGARI_RE.search(rewritten) is not None
+            )
             and not missing_constraints
         )
 
