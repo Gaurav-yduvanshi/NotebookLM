@@ -1,0 +1,120 @@
+{
+  "version": "1.0.0",
+  "description": "Day 21 multi-format, multilingual evaluation corpus spanning PDF (with rotated page & tables), HTML, Devanagari Hindi Markdown, code-switched Hinglish/Devanagari Markdown, PPTX with speaker notes, and timestamped mixed-language audio transcript.",
+  "documents": [
+    {
+      "doc_id": "doc_hydrology_en",
+      "title": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025",
+      "source_type": "pdf",
+      "relative_path": "documents/coastal_aquifer_telemetry_2025.pdf",
+      "language": "en",
+      "domain": "Coastal Hydrogeology & Desalination",
+      "notebook_group": "coastal_water_and_grid",
+      "unit_count": 5,
+      "word_count": 739,
+      "token_count": 1307,
+      "sha256": "a776245e457dcaec6e4cb4c3a96ffa5904e59ed9454e04c8b362906ad16cece3",
+      "complexity_features": [
+        "pdf_bordered_tables",
+        "rotated_90_deg_page",
+        "hydrogeological_formula",
+        "multi_page_numerical_metrics"
+      ]
+    },
+    {
+      "doc_id": "doc_rag_architecture_en",
+      "title": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2",
+      "source_type": "html",
+      "relative_path": "documents/distributed_rag_spec_v3_2.html",
+      "language": "en",
+      "domain": "Enterprise RAG Systems Architecture",
+      "notebook_group": "ai_infra_systems",
+      "unit_count": 4,
+      "word_count": 679,
+      "token_count": 1133,
+      "sha256": "30aa1e58afc656324b3a45fb833b3ea9bd6e1300b1f52680abda391dd11ec7c7",
+      "complexity_features": [
+        "html_trafilatura_extraction",
+        "architecture_parameter_table",
+        "escaped_xml_prompt_quarantine",
+        "latency_and_audio_slas"
+      ]
+    },
+    {
+      "doc_id": "doc_jal_jeevan_hi",
+      "title": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025",
+      "source_type": "markdown",
+      "relative_path": "documents/jal_jeevan_mission_hi_2025.md",
+      "language": "hi",
+      "domain": "Rural Water Quality & Smart Telemetry (Hindi)",
+      "notebook_group": "coastal_water_and_grid",
+      "unit_count": 5,
+      "word_count": 1000,
+      "token_count": 5008,
+      "sha256": "fc090b7572a68047f772dbc1b0723f8f34890f6955673ab0d08258eb0ecb1e1e",
+      "complexity_features": [
+        "pure_devanagari_prose",
+        "hindi_gfm_tables",
+        "indian_budget_units_crore",
+        "bis_water_quality_limits"
+      ]
+    },
+    {
+      "doc_id": "doc_agri_advisory_mixed",
+      "title": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition)",
+      "source_type": "markdown",
+      "relative_path": "documents/kharif_rabi_smart_irrigation_mixed.md",
+      "language": "mixed",
+      "domain": "Smart Agriculture & Drip Telemetry (Bilingual)",
+      "notebook_group": "bharat_agri_iot",
+      "unit_count": 4,
+      "word_count": 695,
+      "token_count": 1935,
+      "sha256": "40e9ce0fb7108141673bf40518fa5dec8d5481ead51e33dd5654430665459556",
+      "complexity_features": [
+        "code_switched_hinglish_devanagari",
+        "bilingual_crop_schedule_table",
+        "pressure_drop_sop",
+        "policy_subsidy_ratios"
+      ]
+    },
+    {
+      "doc_id": "doc_climate_board_pptx",
+      "title": "Q4 Climate Resilience & Grid Micro-Storage Executive Briefing",
+      "source_type": "pptx",
+      "relative_path": "documents/climate_microgrid_q4_briefing.pptx",
+      "language": "en",
+      "domain": "Grid Micro-Storage & Battery Economics",
+      "notebook_group": "coastal_water_and_grid",
+      "unit_count": 5,
+      "word_count": 431,
+      "token_count": 730,
+      "sha256": "f782b2dae0948f2e75a928322b8ebab31f46bbf96a1478d850de235d2c02bc4a",
+      "complexity_features": [
+        "pptx_slide_locators",
+        "embedded_slide_table",
+        "critical_speaker_notes",
+        "marine_hardening_specs"
+      ]
+    },
+    {
+      "doc_id": "doc_field_podcast_transcript",
+      "title": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript)",
+      "source_type": "transcript",
+      "relative_path": "documents/monsoon_grid_ops_transcript.json",
+      "language": "mixed",
+      "domain": "Operations Audio Transcript (EN + Hinglish)",
+      "notebook_group": "coastal_water_and_grid",
+      "unit_count": 7,
+      "word_count": 421,
+      "token_count": 773,
+      "sha256": "5bdb7b44f041750e104617f5ceedf6172e786775c12342e18666d5f0a2d2d399",
+      "complexity_features": [
+        "timestamped_audio_segments",
+        "multi_speaker_dialogue",
+        "code_switched_hinglish_transcript",
+        "cross_system_incident_log"
+      ]
+    }
+  ]
+}
