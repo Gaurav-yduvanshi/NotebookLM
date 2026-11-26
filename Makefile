@@ -1,4 +1,4 @@
-.PHONY: help up up-cpu up-gpu build build-cpu build-gpu down logs ps test
+.PHONY: help up up-cpu up-gpu build build-cpu build-gpu down logs ps test eval
 
 help:
 	@echo "NotebookLM Clone - Service Management"
@@ -12,6 +12,7 @@ help:
 	@echo "  make logs        - Follow container logs"
 	@echo "  make ps          - Show running containers"
 	@echo "  make test        - Run test suite"
+	@echo "  make eval        - Run Day 22 120-pair RAG evaluation CI gate"
 
 up: up-cpu
 
@@ -38,5 +39,10 @@ logs:
 ps:
 	docker compose ps
 
+PYTHON_BIN := $(if $(wildcard .venv/bin/python),.venv/bin/python,../.venv/bin/python)
+
 test:
-	FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests apps/api/tests eval/tests -v
+	FAST_EMBEDDING_FALLBACK=1 $(PYTHON_BIN) -m pytest worker/tests apps/api/tests eval/tests -v
+
+eval:
+	FAST_EMBEDDING_FALLBACK=1 $(PYTHON_BIN) -m eval.run_eval --show-failures
