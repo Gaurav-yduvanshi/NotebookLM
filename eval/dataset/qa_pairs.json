@@ -1,0 +1,3191 @@
+{
+  "version": "1.0.0",
+  "name": "notebooklm_multilingual_complex_qa_v1",
+  "description": "Day 21 benchmark dataset of 120 QA pairs across 6 complex multi-format documents (PDF with rotated page and bordered tables, Trafilatura HTML, Devanagari Hindi Markdown, code-switched Hinglish/Devanagari Markdown, PPTX with speaker notes, and timestamped mixed-language audio transcript) spanning English, Hindi, Mixed, and Unanswerable categories.",
+  "corpus_manifest": "corpus_manifest.json",
+  "cases": [
+    {
+      "id": "eval-en-001",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "How many observation wells were monitored along the Saurashtra and Kachchh coastline between 2015 and 2025, and how far inland did brackish intrusion expand?",
+      "expected_answer": "Continuous piezometric monitoring tracked 84 observation wells along the Saurashtra and Kachchh coastline, recording an 18.4% expansion in brackish intrusion zones extending up to 6.8 km inland.",
+      "expected_refusal": false,
+      "required_facts": [
+        "84 observation wells",
+        "18.4% expansion in brackish intrusion zones",
+        "up to 6.8 km inland"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025",
+          "page_number": 1,
+          "exact_quote": "Between 2015 and 2025, continuous piezometric monitoring across 84 observation wells along the Saurashtra and Kachchh coastline recorded an 18.4% expansion in brackish intrusion zones extending up to 6.8 km inland.",
+          "supporting_facts": ["84 observation wells", "18.4% expansion", "6.8 km inland"]
+        }
+      ],
+      "tags": ["pdf", "hydrogeology", "numeric"]
+    },
+    {
+      "id": "eval-en-002",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "According to the Ghyben-Herzberg hydrostatic relation in the Coastal Aquifer report, how much does a 2.5 meter freshwater head drawdown elevate the fresh-saline interface?",
+      "expected_answer": "Using rho_f = 1000 kg/m3 and rho_s = 1025 kg/m3 (a 40:1 interface ratio), a 2.5 meter decline in freshwater head raises the fresh-saline interface by 100.0 meters.",
+      "expected_refusal": false,
+      "required_facts": [
+        "rho_f = 1000 kg/m3 and rho_s = 1025 kg/m3",
+        "40.0 meters per 1.0 meter decline",
+        "100.0 meters elevation for 2.5 meter drawdown"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 1. Executive Overview & Ghyben-Herzberg Dynamics",
+          "page_number": 1,
+          "exact_quote": "Consequently, a 2.5 meter head drawdown elevates the fresh-saline interface by 100.0 meters toward shallow production screens.",
+          "supporting_facts": ["2.5 meter head drawdown", "100.0 meters"]
+        }
+      ],
+      "tags": ["pdf", "formula", "hydrogeology"]
+    },
+    {
+      "id": "eval-en-003",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "How much electrical energy was saved at Mandvi-RO-1 after replacing the legacy Pelton wheel system with PX-Isobaric Energy Recovery Devices?",
+      "expected_answer": "Retrofitting Mandvi-RO-1 with 96.4% efficient PX-Isobaric Energy Recovery Devices reduced net high-pressure pump energy demand from 4.85 kWh/m3 down to 3.12 kWh/m3, saving 35.7% electrical energy per cubic meter.",
+      "expected_refusal": false,
+      "required_facts": [
+        "96.4% mechanical transfer efficiency",
+        "4.85 kWh/m3 down to 3.12 kWh/m3",
+        "35.7% electrical energy savings"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 4. Energy Recovery, Cleaning Triggers & Brine Outfall",
+          "page_number": 4,
+          "exact_quote": "Retrofitting Mandvi-RO-1 with PX-Isobaric Energy Recovery Devices (ERDs) rated at 96.4% mechanical transfer efficiency reduced net high-pressure pump energy demand from 4.85 kWh/m3 (legacy Pelton wheel baseline) down to 3.12 kWh/m3, saving 35.7% electrical energy per cubic meter of potable permeate.",
+          "supporting_facts": ["96.4%", "4.85 kWh/m3", "3.12 kWh/m3", "35.7%"]
+        }
+      ],
+      "tags": ["pdf", "rotated_page", "energy_recovery"]
+    },
+    {
+      "id": "eval-en-004",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "What triggers immediate Clean-In-Place (CIP) chemical maintenance on the coastal RO membranes, and how often do dry-season cycles run?",
+      "expected_answer": "CIP maintenance is mandatory immediately when normalized transmembrane pressure (TMP) rises by >= 15% above baseline or normalized permeate flux declines by >= 12%. Under dry-season intake conditions (<= 8 NTU), standard CIP cycles occur once every 42 days.",
+      "expected_refusal": false,
+      "required_facts": [
+        "TMP rises by >= 15%",
+        "permeate flux declines by >= 12%",
+        "every 42 days in dry season (<= 8 NTU)"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 4. Energy Recovery, Cleaning Triggers & Brine Outfall",
+          "page_number": 4,
+          "exact_quote": "Clean-In-Place (CIP) chemical maintenance is mandated immediately whenever normalized transmembrane pressure (TMP) rises by >= 15% above baseline or normalized permeate flux declines by >= 12%. During dry-season intake conditions (<= 8 NTU turbidity), standard CIP cycles occur once every 42 days using citric acid followed by alkaline detergent.",
+          "supporting_facts": ["TMP >= 15%", "flux >= 12%", "42 days"]
+        }
+      ],
+      "tags": ["pdf", "rotated_page", "maintenance_sop"]
+    },
+    {
+      "id": "eval-en-005",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "What Boron limit and Chloride limits apply to treated RO permeate under WHO Guidelines and BIS IS 10500:2012?",
+      "expected_answer": "Finished remineralized RO permeate must keep Boron <= 0.5 mg/L to protect irrigated horticulture, and Chloride <= 250 mg/L acceptable (1,000 mg/L maximum permissible).",
+      "expected_refusal": false,
+      "required_facts": [
+        "Boron <= 0.5 mg/L",
+        "Chloride <= 250 mg/L acceptable",
+        "Chloride 1,000 mg/L permissible"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 5. Regulatory Compliance & Operational SLAs",
+          "page_number": 5,
+          "exact_quote": "Target potable limits specify TDS <= 500 mg/L acceptable (2,000 mg/L maximum permissible), Chloride <= 250 mg/L acceptable (1,000 mg/L permissible), and Boron <= 0.5 mg/L to protect irrigated horticulture.",
+          "supporting_facts": ["TDS <= 500 mg/L", "Chloride <= 250 mg/L", "Boron <= 0.5 mg/L"]
+        }
+      ],
+      "tags": ["pdf", "compliance", "water_quality"]
+    },
+    {
+      "id": "eval-en-006",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "question": "In the Distributed Retrieval Spec, which Celery queues does worker-ml consume from, and what is its concurrency setting?",
+      "expected_answer": "The heavyweight worker-ml tier consumes from the ingest_ocr_gpu and studio_tts_gpu queues with concurrency pinned to 1 to guarantee deterministic CUDA memory ceilings.",
+      "expected_refusal": false,
+      "required_facts": [
+        "ingest_ocr_gpu queue",
+        "studio_tts_gpu queue",
+        "concurrency pinned to 1"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 1. Split Worker Fleet & Two-Stage Ingestion Chord",
+          "exact_quote": "The heavyweight `worker-ml` tier listens to `ingest_ocr_gpu` and `studio_tts_gpu` with concurrency pinned to 1 to guarantee deterministic CUDA memory ceilings.",
+          "supporting_facts": ["ingest_ocr_gpu", "studio_tts_gpu", "concurrency pinned to 1"]
+        }
+      ],
+      "tags": ["html", "celery", "worker_architecture"]
+    },
+    {
+      "id": "eval-en-007",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "question": "What minimum text-character threshold routes a PDF page to PaddleOCR during Stage 1 ingestion, and what chunk token sizes are generated?",
+      "expected_answer": "Scanned pages containing fewer than 50 extractable text characters are rerouted to PaddleOCR on ingest_ocr_gpu, while StructureAwareChunker outputs 600 to 800 token Parent Chunks and 150 to 200 token Child Chunks with 15% sliding sentence overlap.",
+      "expected_refusal": false,
+      "required_facts": [
+        "fewer than 50 extractable text characters",
+        "600 to 800 token Parent Chunks",
+        "150 to 200 token Child Chunks with 15% overlap"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 1. Split Worker Fleet & Two-Stage Ingestion Chord",
+          "exact_quote": "Stage 1 dispatches parallel page-extraction batches of 10 pages per task and automatically reroutes scanned pages containing fewer than 50 extractable text characters to PaddleOCR on `ingest_ocr_gpu`. A coordinator task merges all extracted blocks in ascending page order and runs the single-pass `StructureAwareChunker`, producing 600 to 800 token Parent Chunks and 150 to 200 token Child Chunks with 15% sliding sentence overlap.",
+          "supporting_facts": ["50 extractable text characters", "600 to 800 token Parent Chunks", "150 to 200 token Child Chunks"]
+        }
+      ],
+      "tags": ["html", "ocr", "chunking"]
+    },
+    {
+      "id": "eval-en-008",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "question": "How does SSRFSafeTransport validate external web fetches and limit response sizes?",
+      "expected_answer": "SSRFSafeTransport resolves DNS before opening the TCP socket, blocks RFC 1918 private networks, loopback addresses, and RFC 3927 link-local metadata endpoints such as 169.254.169.254, and caps downloads at 15 MB across redirect hops.",
+      "expected_refusal": false,
+      "required_facts": [
+        "DNS resolution before TCP socket opening",
+        "blocks RFC 1918, loopback, and 169.254.169.254",
+        "15 MB download cap across redirect hops"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 4. Podcast Audio Mixing & SSRF Security Guardrails",
+          "exact_quote": "All external web fetches traverse a socket-level `SSRFSafeTransport` backend that performs DNS resolution prior to TCP socket opening, rejects RFC 1918 private networks, loopback addresses, RFC 3927 link-local metadata endpoints (such as `169.254.169.254`), and enforces a strict 15 MB download cap across redirect hops.",
+          "supporting_facts": ["DNS resolution prior to TCP socket opening", "169.254.169.254", "15 MB download cap"]
+        }
+      ],
+      "tags": ["html", "ssrf", "security"]
+    },
+    {
+      "id": "eval-en-009",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "According to the Q4 Climate Microgrid Briefing, what is the total committed battery storage portfolio across the four coastal substations and how does capital deployment track against budget?",
+      "expected_answer": "The Western Coastal Microgrid Consortium manages 145 MWh of committed storage across Mandvi, Jamnagar, Okha, and Veraval substations, with FY2025 capital deployment tracking 4.2% under budget.",
+      "expected_refusal": false,
+      "required_facts": [
+        "145 MWh total committed storage portfolio",
+        "Mandvi, Jamnagar, Okha, and Veraval substations",
+        "4.2% under original budget"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 1 > Speaker Notes",
+          "page_number": 1,
+          "exact_quote": "Speaker Notes: The Western Coastal Microgrid Consortium manages a total committed storage portfolio of 145 MWh across four coastal substations: Mandvi, Jamnagar, Okha, and Veraval. FY2025 capital deployment remains 4.2% under original budget.",
+          "supporting_facts": ["145 MWh", "four coastal substations", "4.2% under original budget"]
+        }
+      ],
+      "tags": ["pptx", "speaker_notes", "microgrid"]
+    },
+    {
+      "id": "eval-en-010",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "What ingress protection and marine corrosion coating standards are required for coastal battery containers, and what procurement deadline applies to Okha and Veraval Phase-2 expansions?",
+      "expected_answer": "Coastal battery containers require IP66 ingress protection and ISO 12944 C5-M marine coating. Because transformer harmonic filters have a 14-week vendor lead time, Okha and Veraval Phase-2 procurement orders must be released before December 15.",
+      "expected_refusal": false,
+      "required_facts": [
+        "IP66 ingress protection and ISO 12944 C5-M marine coating",
+        "14-week vendor lead time",
+        "orders released before December 15"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 5",
+          "page_number": 5,
+          "exact_quote": "All coastal battery containers mandate IP66 ingress protection and ISO 12944 C5-M marine coating",
+          "supporting_facts": ["IP66", "ISO 12944 C5-M"]
+        },
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 5 > Speaker Notes",
+          "page_number": 5,
+          "exact_quote": "To absorb the 14-week harmonic filter lead time, procurement orders for Okha and Veraval Phase-2 expansions must be released before December 15.",
+          "supporting_facts": ["14-week", "before December 15"]
+        }
+      ],
+      "tags": ["pptx", "speaker_notes", "procurement"]
+    },
+    {
+      "id": "eval-en-011",
+      "language": "en",
+      "answerable": true,
+      "category": "temporal_media",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "In the Monsoon Operations Review audio transcript, how much did coastal intake turbidity rise between July 10 and August 25, and how did that affect Mandvi-RO-1 fouling?",
+      "expected_answer": "Between July 10 and August 25, coastal intake turbidity spiked from a 6 NTU dry-season baseline to 38 NTU, increasing RO membrane fouling rates by 14% and pushing transmembrane pressure up by 16.5% before chemical cleaning.",
+      "expected_refusal": false,
+      "required_facts": [
+        "6 NTU baseline to 38 NTU",
+        "membrane fouling rates increased by 14%",
+        "transmembrane pressure rose by 16.5%"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Monsoon Desalination Turbidity & Fouling",
+          "page_number": 1,
+          "timestamp_start": 0.0,
+          "timestamp_end": 41.5,
+          "exact_quote": "Between July 10 and August 25, coastal intake turbidity spiked from a dry-season baseline of 6 NTU to 38 NTU, causing reverse osmosis membrane fouling rates to increase by 14% and pushing transmembrane pressure up by 16.5% before chemical cleaning.",
+          "supporting_facts": ["6 NTU to 38 NTU", "14%", "16.5%"]
+        }
+      ],
+      "tags": ["transcript", "timestamp_locator", "desalination"]
+    },
+    {
+      "id": "eval-en-012",
+      "language": "en",
+      "answerable": true,
+      "category": "temporal_media",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "During the August 14 coastal feeder fault in the audio transcript, how long did the Mandvi microgrid run islanded and how fast did the static transfer switch isolate?",
+      "expected_answer": "The Mandvi substation microgrid ran 11 islanded hours during the August 14 feeder fault, and the static transfer switch completed islanding in 14 milliseconds (under the 18 ms SLA).",
+      "expected_refusal": false,
+      "required_facts": [
+        "11 islanded hours",
+        "14 milliseconds transfer switch islanding",
+        "under the 18 ms SLA"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Microgrid LFP Thermal Throttling & Islanding",
+          "page_number": 3,
+          "timestamp_start": 85.5,
+          "timestamp_end": 129.0,
+          "exact_quote": "On the power side, our Mandvi substation microgrid ran 11 islanded hours during the August 14 coastal feeder fault.",
+          "supporting_facts": ["11 islanded hours", "August 14"]
+        },
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Microgrid LFP Thermal Throttling & Islanding",
+          "page_number": 3,
+          "timestamp_start": 85.5,
+          "timestamp_end": 129.0,
+          "exact_quote": "Importantly, the automated static transfer switch completed islanding in 14 milliseconds, well under the 18 ms SLA.",
+          "supporting_facts": ["14 milliseconds", "18 ms SLA"]
+        }
+      ],
+      "tags": ["transcript", "timestamp_locator", "microgrid"]
+    },
+    {
+      "id": "eval-en-013",
+      "language": "en",
+      "answerable": true,
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Based on the Ghyben-Herzberg ratio in Section 1 and Mandvi-W04's annual drawdown in Section 2, at how many meters per year is the saline interface rising beneath Mandvi-W04?",
+      "expected_answer": "With a 40.0-meter saline interface rise per 1.0 meter of freshwater head decline (Section 1) and Mandvi-W04 losing 0.58 m/yr of head (Section 2), the underlying fresh-saline interface rises at 23.2 meters per year (40.0 x 0.58).",
+      "expected_refusal": false,
+      "required_facts": [
+        "40.0 meters per 1.0 meter freshwater head decline",
+        "Mandvi-W04 head drop 0.58 m/yr",
+        "23.2 meters per year saline interface rise"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 1. Executive Overview & Ghyben-Herzberg Dynamics",
+          "page_number": 1,
+          "exact_quote": "every 1.0 meter decline in freshwater head raises the underlying saline interface by 40.0 meters.",
+          "supporting_facts": ["40.0 meters per 1.0 meter"]
+        },
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 2. Multi-Year Coastal Observation Well Telemetry",
+          "page_number": 2,
+          "exact_quote": "Mandvi-W04 exhibited the highest salinity intrusion at 3,420 mg/L TDS and 1,680 mg/L chloride, accompanied by an annual water-table drawdown of 0.58 m/yr.",
+          "supporting_facts": ["Mandvi-W04", "0.58 m/yr"]
+        }
+      ],
+      "tags": ["pdf", "multi_hop", "numerical_synthesis"]
+    },
+    {
+      "id": "eval-en-014",
+      "language": "en",
+      "answerable": true,
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "If the three SWRO plants operate at full daily capacity across their steady-state SEC values, what is the combined capacity and which plant exhibits both the highest SEC and lowest recovery?",
+      "expected_answer": "The three coastal SWRO facilities combine for 80.0 MLD total capacity (25.0 + 40.0 + 15.0). Okha-RO-3 has both the highest specific energy consumption (3.45 kWh/m3) and the lowest recovery rate (43.8%).",
+      "expected_refusal": false,
+      "required_facts": [
+        "80.0 MLD combined fleet capacity",
+        "Okha-RO-3 SEC 3.45 kWh/m3",
+        "Okha-RO-3 recovery 43.8%"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 3. Reverse Osmosis Desalination Plant Telemetry & Economics",
+          "page_number": 3,
+          "exact_quote": "| Okha-RO-3 | 15.0 | 3.45 | 43.8% | 20.2 | 0.79 | Hybrid Feeder |",
+          "supporting_facts": ["Okha-RO-3", "15.0", "3.45", "43.8%"]
+        },
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 3. Reverse Osmosis Desalination Plant Telemetry & Economics",
+          "page_number": 3,
+          "exact_quote": "Combined fleet capacity totals 80.0 MLD.",
+          "supporting_facts": ["80.0 MLD"]
+        }
+      ],
+      "tags": ["pdf", "multi_hop", "table_reasoning"]
+    },
+    {
+      "id": "eval-en-015",
+      "language": "en",
+      "answerable": true,
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Explain how the Q4 Microgrid Briefing addresses both grid curtailment reduction and evening diesel backup displacement across the coastal substations.",
+      "expected_answer": "BESS commissioning cut solar curtailment from 19.3% in FY2024 down to 3.8%, while evening peak-shaving dispatch (18:00 to 22:00 IST with 48 MW inverter rating) displaced 68% of legacy diesel backup runtime and kept voltage sag within +/- 1.5%.",
+      "expected_refusal": false,
+      "required_facts": [
+        "solar curtailment dropped from 19.3% to 3.8%",
+        "18:00 to 22:00 IST evening window",
+        "displaced 68% of legacy diesel backup runtime"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 2 > Speaker Notes",
+          "page_number": 2,
+          "exact_quote": "During Q3 field trials, battery peak shaving displaced 68% of legacy diesel backup runtime across the four coastal substations and kept evening voltage sag within +/- 1.5% of 33 kV nominal.",
+          "supporting_facts": ["68% diesel displacement", "+/- 1.5% voltage sag"]
+        },
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 4",
+          "page_number": 4,
+          "exact_quote": "Solar curtailment dropped from 19.3% in FY2024 to 3.8% after BESS commissioning",
+          "supporting_facts": ["19.3% to 3.8%"]
+        }
+      ],
+      "tags": ["pptx", "multi_hop", "speaker_notes"]
+    },
+    {
+      "id": "eval-en-016",
+      "language": "en",
+      "answerable": true,
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "notebook_group": "ai_infra_systems",
+      "question": "Trace what happens in the RAG pipeline when a reranked query scores below 0.25 versus when a generated sentence fails citation verification below 0.70.",
+      "expected_answer": "If the cross-encoder top score falls below 0.25 and lexical coverage fails the 0.50 fallback gate, the chat orchestrator short-circuits with a grounded refusal without calling the LLM. During generation, if a cited sentence scores below 0.70 on cosine + NLI verification, it emits an amber unverified badge with reason Low support without deleting streamed text.",
+      "expected_refusal": false,
+      "required_facts": [
+        "short-circuits with grounded refusal when score < 0.25 and lexical coverage < 0.50",
+        "does not invoke the generative LLM",
+        "emits Low support unverified indicator below 0.70 without deleting streamed prose"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 3. Citation Verification, Caching & Latency SLAs",
+          "exact_quote": "When the cross-encoder top score drops below 0.25 and lexical evidence coverage fails the 0.50 fallback gate, the chat orchestrator short-circuits immediately with a grounded refusal message rather than invoking the generative LLM.",
+          "supporting_facts": ["below 0.25", "0.50 fallback gate", "short-circuits"]
+        },
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 3. Citation Verification, Caching & Latency SLAs",
+          "exact_quote": "claims below 0.70 emit an amber unverified indicator with reason `Low support` without deleting streamed prose.",
+          "supporting_facts": ["below 0.70", "Low support", "without deleting streamed prose"]
+        }
+      ],
+      "tags": ["html", "multi_hop", "rag_thresholds"]
+    },
+    {
+      "id": "eval-en-017",
+      "language": "en",
+      "answerable": true,
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "notebook_group": "ai_infra_systems",
+      "question": "How does the platform preserve prompt-injection isolation alongside low-latency streaming and caching?",
+      "expected_answer": "Retrieved context blocks are quarantined inside escaped XML <source_context> tags to block prompt injection, while hybrid retrieval + reranking targets under 400 ms, TTFT targets under 2.0 seconds, and RedisQueryCache caches responses for 3600s with O(1) version-key invalidation.",
+      "expected_refusal": false,
+      "required_facts": [
+        "XML <source_context> quarantine with escaped attributes",
+        "retrieval + reranking under 400 ms and TTFT under 2.0 seconds",
+        "RedisQueryCache TTL 3600s with O(1) version invalidation"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 2. Hybrid Retrieval, Reranking & Calibration Matrix",
+          "exact_quote": "| Redis Query Cache | RedisQueryCache | TTL=3600s, version-keyed |",
+          "supporting_facts": ["TTL=3600s", "version-keyed"]
+        },
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 3. Citation Verification, Caching & Latency SLAs",
+          "exact_quote": "For supported queries, retrieved context blocks are quarantined inside XML `<source_context>` tags with escaped attributes to block document-borne prompt injection.",
+          "supporting_facts": ["<source_context>", "escaped attributes"]
+        },
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 3. Citation Verification, Caching & Latency SLAs",
+          "exact_quote": "End-to-end latency targets require hybrid retrieval plus reranking under 400 ms and time-to-first-token (TTFT) under 2.0 seconds.",
+          "supporting_facts": ["400 ms", "2.0 seconds"]
+        }
+      ],
+      "tags": ["html", "multi_hop", "latency_and_security"]
+    },
+    {
+      "id": "eval-en-018",
+      "language": "en",
+      "answerable": true,
+      "category": "multi_hop",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "question": "How are podcast dialogue pacing and audio loudness standardized in the Studio Podcast engine?",
+      "expected_answer": "Dialogue scripts target a 140 WPM baseline updated via Redis EMA per TTS provider; turns synthesize behind asyncio.Semaphore(5), stitch with 50 ms triangular crossfades, clamp duration-drift atempo to [0.94, 1.07], and normalize via two-pass EBU R128 loudnorm to -16.0 LUFS at 192 kbps MP3.",
+      "expected_refusal": false,
+      "required_facts": [
+        "140 WPM baseline via Redis EMA",
+        "asyncio.Semaphore(5) and 50 ms triangular crossfades",
+        "[0.94, 1.07] atempo clamp and -16.0 LUFS at 192 kbps MP3"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 4. Podcast Audio Mixing & SSRF Security Guardrails",
+          "exact_quote": "The Studio Podcast engine calibrates two-host dialogue scripts around a baseline rate of 140 words per minute (WPM), dynamically updated per TTS provider via Redis exponential moving average. Turn audio synthesis runs concurrently behind `asyncio.Semaphore(5)` with isolated per-turn exponential retries.",
+          "supporting_facts": ["140 WPM", "Semaphore(5)"]
+        },
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 4. Podcast Audio Mixing & SSRF Security Guardrails",
+          "exact_quote": "The FFmpeg mixer stitches turns using 50 ms triangular crossfades, clamps duration-drift speed correction to the `[0.94, 1.07]` `atempo` range, and normalizes loudness via two-pass EBU R128 `loudnorm` to -16.0 LUFS at 192 kbps MP3.",
+          "supporting_facts": ["50 ms", "[0.94, 1.07]", "-16.0 LUFS"]
+        }
+      ],
+      "tags": ["html", "multi_hop", "podcast_audio"]
+    },
+    {
+      "id": "eval-en-019",
+      "language": "en",
+      "answerable": true,
+      "category": "cross_document",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Compare Mandvi-RO-1's steady-state specific energy consumption (SEC) and ERD efficiency in the Coastal Aquifer PDF against its monsoon performance in the Operations Audio Transcript.",
+      "expected_answer": "In steady-state operations (PDF), Mandvi-RO-1 runs at 3.12 kWh/m3 SEC with 96.4% PX-Isobaric ERD efficiency. During monsoon turbidity spikes (transcript), despite a 14% fouling increase, the PX device held 96.2% efficiency and kept SEC stable at 3.24 kWh/m3 (an increase of 0.12 kWh/m3).",
+      "expected_refusal": false,
+      "required_facts": [
+        "steady-state SEC 3.12 kWh/m3 and 96.4% ERD efficiency",
+        "monsoon SEC 3.24 kWh/m3 and 96.2% ERD efficiency",
+        "0.12 kWh/m3 monsoon SEC delta"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 4. Energy Recovery, Cleaning Triggers & Brine Outfall",
+          "page_number": 4,
+          "exact_quote": "Retrofitting Mandvi-RO-1 with PX-Isobaric Energy Recovery Devices (ERDs) rated at 96.4% mechanical transfer efficiency reduced net high-pressure pump energy demand from 4.85 kWh/m3 (legacy Pelton wheel baseline) down to 3.12 kWh/m3",
+          "supporting_facts": ["96.4%", "3.12 kWh/m3"]
+        },
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Hinglish Plant Maintenance & Energy Recovery",
+          "page_number": 2,
+          "timestamp_start": 42.0,
+          "timestamp_end": 85.0,
+          "exact_quote": "Iske bawajood PX isobaric energy recovery device ne 96.2% efficiency maintain ki, jisse specific energy consumption 3.24 kWh/m3 par stable raha.",
+          "supporting_facts": ["96.2%", "3.24 kWh/m3"]
+        }
+      ],
+      "tags": ["cross_document", "pdf", "transcript", "hinglish_evidence"]
+    },
+    {
+      "id": "eval-en-020",
+      "language": "en",
+      "answerable": true,
+      "category": "cross_document",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "How do the battery thermal limits in the Q4 PPTX Briefing correlate with what happened to Mandvi's LFP inverters and Sodium-ion test rack in the Monsoon Audio Transcript?",
+      "expected_answer": "The PPTX Slide 3 table warns that LFP derates above 45 C (60 C thermal limit) whereas Sodium-ion operates up to 65 C without derating at 52 C. In the transcript, when Mandvi's inverter bay reached 46 C on August 14, LFP throttled from 12 MW to 10.2 MW for 35 minutes, while the Sodium-ion test rack ran cleanly at 52 C without derating.",
+      "expected_refusal": false,
+      "required_facts": [
+        "LFP derates >45 C vs Sodium-ion no derate at 52 C",
+        "Mandvi LFP throttled from 12 MW to 10.2 MW at 46 C for 35 minutes",
+        "Sodium-ion ran at 52 C without derating at 88.0% RTE"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 3",
+          "page_number": 3,
+          "exact_quote": "| LFP (LiFePO4) | 91.4% | 6,500 cycles | 60 C (derate >45 C) | $118/MWh | RO Spinning Reserve |",
+          "supporting_facts": ["derate >45 C", "91.4%"]
+        },
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 3",
+          "page_number": 3,
+          "exact_quote": "| Sodium-Ion (Na-ion) | 88.0% | 4,200 cycles | 65 C (no derate 52 C) | $104/MWh | High-Heat Buffer |",
+          "supporting_facts": ["no derate 52 C", "88.0%"]
+        },
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Microgrid LFP Thermal Throttling & Islanding",
+          "page_number": 3,
+          "timestamp_start": 85.5,
+          "timestamp_end": 129.0,
+          "exact_quote": "Because ambient inverter bay temperatures hit 46 degrees Celsius, the primary LFP battery inverters throttled peak discharge from 12 MW down to 10.2 MW for 35 minutes until secondary chilled-air louvers opened.",
+          "supporting_facts": ["46 degrees Celsius", "12 MW down to 10.2 MW", "35 minutes"]
+        }
+      ],
+      "tags": ["cross_document", "pptx", "transcript", "thermal_derating"]
+    },
+    {
+      "id": "eval-en-021",
+      "language": "en",
+      "answerable": true,
+      "category": "cross_document",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Compare the drinking water TDS and chloride compliance limits in the Coastal Aquifer PDF with the BIS IS 10500:2012 limits and Tier-1 alert rules in the Hindi Jal Jeevan report.",
+      "expected_answer": "Both the Coastal Aquifer PDF and the Hindi Jal Jeevan report align on BIS IS 10500:2012 TDS limits of 500 mg/L acceptable and 2,000 mg/L maximum permissible, and trigger Tier-1 Critical alerts requiring 15-minute response when permeate/outlet TDS exceeds 500 mg/L or residual chlorine drops below 0.2 mg/L. Additionally, the PDF mandates Chloride <= 250 mg/L (1,000 mg/L permissible) and Boron <= 0.5 mg/L.",
+      "expected_refusal": false,
+      "required_facts": [
+        "TDS 500 mg/L acceptable and 2000 mg/L permissible in both",
+        "Tier-1 alert triggered if TDS > 500 mg/L or chlorine < 0.2 mg/L within 15 minutes",
+        "Chloride <= 250 mg/L and Boron <= 0.5 mg/L in Coastal Aquifer PDF"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 5. Regulatory Compliance & Operational SLAs",
+          "page_number": 5,
+          "exact_quote": "Tier-1 Critical events (permeate TDS > 500 mg/L, residual chlorine < 0.2 mg/L, or diffuser pressure fault) require automated valve isolation and operator acknowledgement within 15 minutes.",
+          "supporting_facts": ["TDS > 500 mg/L", "chlorine < 0.2 mg/L", "15 minutes"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 2. जल गुणवत्ता मानक एवं रासायनिक सीमाएँ",
+          "exact_quote": "| कुल घुलित ठोस (TDS) | 500 mg/L | 2000 mg/L | लवणीयता व गुर्दे पर दबाव | दैनिक सेंसर |",
+          "supporting_facts": ["500 mg/L", "2000 mg/L"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 4. सौर-आधारित शोधन संयंत्र एवं रखरखाव प्रोटोकॉल",
+          "exact_quote": "टियर-1 (गंभीर अलर्ट) तब सक्रिय होता है जब आउटलेट पानी में क्लोरीन अवशेष 0.2 mg/L से कम हो या TDS 500 mg/L से ऊपर निकल जाए, और इस पर ग्राम जल एवं स्वच्छता समिति (VWSC) को 15 मिनट के भीतर कार्रवाई शुरू करनी होती है।",
+          "supporting_facts": ["0.2 mg/L", "500 mg/L", "15 मिनट"]
+        }
+      ],
+      "tags": ["cross_document", "cross_lingual_evidence", "pdf", "hindi_markdown"]
+    },
+    {
+      "id": "eval-en-022",
+      "language": "en",
+      "answerable": true,
+      "category": "cross_document",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "How did the Gujarat telemetry gateway storm performance reported in the audio transcript compare to Gujarat's Q3 benchmark in the Hindi Jal Jeevan report?",
+      "expected_answer": "In the Q3 Hindi report, Gujarat led all states with 99.5% network uptime and 9.2 minutes average alert latency. During the cyclonic storm in the audio transcript, single-carrier LoRaWAN gateways briefly suffered 4.2% packet loss over 48 hours until a September 2 dual-SIM failover patch restored delivery to 99.6% and kept Tier-1 alerts below the 9.2-minute average.",
+      "expected_refusal": false,
+      "required_facts": [
+        "Gujarat Q3 benchmark 99.5% uptime and 9.2 min latency",
+        "4.2% packet loss for 48 hours during storm",
+        "September 2 dual-SIM patch restored 99.6% packet delivery"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 3. राज्यवार सेंसर परिनियोजन एवं अपटाइम तालिका",
+          "exact_quote": "| गुजरात | 9,400 | 24,600 | 99.5% | 9.2 मिनट | 412 (मुख्यतः लवणीयता व फ्लोराइड) |",
+          "supporting_facts": ["99.5%", "9.2 मिनट"]
+        },
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Jal Jeevan Dual-SIM Telemetry Failover",
+          "page_number": 4,
+          "timestamp_start": 129.5,
+          "timestamp_end": 176.0,
+          "exact_quote": "In the Gujarat cluster, single-carrier LoRaWAN gateways briefly experienced 4.2% packet loss over 48 hours. Once the dual-SIM cellular failover firmware patch rolled out on September 2, packet delivery recovered to 99.6% and Tier-1 chlorine residual alerts stayed below the 9.2-minute average latency.",
+          "supporting_facts": ["4.2% packet loss", "September 2", "99.6%"]
+        }
+      ],
+      "tags": ["cross_document", "hindi_markdown", "transcript"]
+    },
+    {
+      "id": "eval-en-023",
+      "language": "en",
+      "answerable": true,
+      "category": "cross_document",
+      "difficulty": "hard",
+      "notebook_group": "cross_domain",
+      "question": "Verify how the October 30 action items in the Monsoon Audio Transcript connect to the brine outfall permit in the Coastal Aquifer PDF and the Solar RO battery standard in the Hindi Jal Jeevan report.",
+      "expected_answer": "The transcript sets an October 30 deadline for two items: (1) auditing Mandvi-RO-1's benthic brine outfall to verify <= 1.2 PSU delta at 150m under 1:18 dilution (matching the PDF Section 4 environmental permit), and (2) upgrading 42 coastal VWSC solar RO units to 18-hour LFP battery packs (matching the standard 18-hour LFP backup specified in Section 4 of the Hindi Jal Jeevan report).",
+      "expected_refusal": false,
+      "required_facts": [
+        "<= 1.2 PSU at 150m under 1:18 dilution in PDF and Transcript",
+        "upgrade 42 coastal VWSC solar RO units to 18-hour LFP packs",
+        "18-hour LFP battery backup standard in Hindi Jal Jeevan report"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Action Items & Brine Outfall Audit",
+          "page_number": 7,
+          "timestamp_start": 278.5,
+          "timestamp_end": 342.0,
+          "exact_quote": "First, complete the annual benthic brine outfall survey at Mandvi-RO-1 to verify that 150-meter boundary salinity delta remains strictly at or below 1.2 PSU under 1:18 diffuser dilution. Second, upgrade all remaining 42 coastal VWSC solar RO units to 18-hour LFP battery packs ahead of winter cloud cover.",
+          "supporting_facts": ["1.2 PSU", "1:18", "42 coastal VWSC solar RO units", "18-hour LFP"]
+        },
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 4. Energy Recovery, Cleaning Triggers & Brine Outfall",
+          "page_number": 4,
+          "exact_quote": "Environmental permits require a minimum near-field dilution ratio of 1:18 and mandate that benthic salinity delta at the 150-meter mixing zone boundary never exceed 1.2 PSU above ambient seawater.",
+          "supporting_facts": ["1:18", "150-meter", "1.2 PSU"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 4. सौर-आधारित शोधन संयंत्र एवं रखरखाव प्रोटोकॉल",
+          "exact_quote": "प्रत्येक मानक सामुदायिक संयंत्र की क्षमता 2,000 लीटर प्रति घंटा (LPH) है और इसमें बादल छाए रहने की स्थिति के लिए 18 घंटे का लिथियम-आयरन-फॉस्फेट (LFP) बैटरी बैकअप शामिल है।",
+          "supporting_facts": ["2,000 LPH", "18 घंटे", "LFP"]
+        }
+      ],
+      "tags": ["cross_document", "3_source_synthesis", "pdf", "hindi_markdown", "transcript"]
+    },
+    {
+      "id": "eval-en-024",
+      "language": "en",
+      "answerable": true,
+      "category": "cross_document",
+      "difficulty": "hard",
+      "notebook_group": "cross_domain",
+      "question": "How did the tomato drip irrigation incident in Kachchh (Audio Transcript) apply the SOP and salinity limits defined in the Kharif-Rabi Playbook?",
+      "expected_answer": "When drip line pressure on 140 Kachchh tomato plots dropped to 1.1 Bar, operators followed the Playbook Section 3 SOP (< 1.2 Bar triggers a 4-minute sand media filter backwash), successfully keeping soil EC at 1.42 dS/m — below Tomato's strict 1.5 dS/m limit — and preventing blossom-end rot.",
+      "expected_refusal": false,
+      "required_facts": [
+        "1.1 Bar pressure below 1.2 Bar trigger",
+        "4-minute sand media backwash SOP",
+        "soil EC 1.42 dS/m kept below Tomato's 1.5 dS/m limit"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Agri Drip Controller & PM-KUSUM Coordination",
+          "page_number": 5,
+          "timestamp_start": 176.5,
+          "timestamp_end": 225.0,
+          "exact_quote": "Kachchh ke 140 tomato plots par monsoon humidity ke baad jab drip line pressure 1.1 Bar tak gira, Kisan operators ne 4-minute sand media backwash SOP execute kiya. Uske baad soil EC 1.42 dS/m par control mein raha aur kisi bhi plot par blossom-end rot report nahi hua.",
+          "supporting_facts": ["140 tomato plots", "1.1 Bar", "4-minute sand media backwash", "1.42 dS/m"]
+        },
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 2. Soil Moisture Thresholds & Crop Stage Schedule",
+          "exact_quote": "Tomato crop ke liye EC limit sabse strict (1.5 dS/m) rakhi gayi hai kyunki high salinity se blossom-end rot ka risk badhta hai.",
+          "supporting_facts": ["1.5 dS/m", "blossom-end rot"]
+        },
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 3. Drip Line Maintenance & Pressure Drop SOP",
+          "exact_quote": "यदि main manifold पर pressure 1.2 Bar से कम हो जाए (अर्थात pressure drop 25% से अधिक हो), तो ऑपरेटर को सबसे पहले sand media filter और disc filter की backwash valve 4 मिनट तक चलानी चाहिए।",
+          "supporting_facts": ["1.2 Bar", "4 मिनट"]
+        }
+      ],
+      "tags": ["cross_document", "transcript", "mixed_markdown"]
+    },
+    {
+      "id": "eval-en-025",
+      "language": "en",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "In Table 2.1 of the Coastal Aquifer Report, which stations are in Tier-1 Critical status and what is the TDS gap between the highest and lowest station?",
+      "expected_answer": "Mandvi-W04 (3,420 mg/L TDS) and Mundra-W11 (2,890 mg/L TDS), both in Kachchh, are in Tier-1 Critical status. The TDS gap between highest (Mandvi-W04 at 3,420 mg/L) and lowest (Porbandar-W02 at 1,410 mg/L) is 2,010 mg/L.",
+      "expected_refusal": false,
+      "required_facts": [
+        "Mandvi-W04 and Mundra-W11 are Tier-1 Critical",
+        "Mandvi-W04 TDS is 3,420 mg/L and Porbandar-W02 is 1,410 mg/L",
+        "2,010 mg/L TDS difference"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 2. Multi-Year Coastal Observation Well Telemetry",
+          "page_number": 2,
+          "exact_quote": "| Mandvi-W04 | Kachchh | 3,420 | 1,680 | 0.58 | Tier-1 Critical |",
+          "supporting_facts": ["Mandvi-W04", "3,420", "Tier-1 Critical"]
+        },
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 2. Multi-Year Coastal Observation Well Telemetry",
+          "page_number": 2,
+          "exact_quote": "| Mundra-W11 | Kachchh | 2,890 | 1,310 | 0.49 | Tier-1 Critical |",
+          "supporting_facts": ["Mundra-W11", "2,890", "Tier-1 Critical"]
+        },
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 2. Multi-Year Coastal Observation Well Telemetry",
+          "page_number": 2,
+          "exact_quote": "| Porbandar-W02 | Porbandar | 1,410 | 540 | 0.24 | Normal |",
+          "supporting_facts": ["Porbandar-W02", "1,410"]
+        }
+      ],
+      "tags": ["pdf", "table_reasoning", "arithmetic"]
+    },
+    {
+      "id": "eval-en-026",
+      "language": "en",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "From Table 3.1 (Desalination Plant Telemetry), what are the CAPEX, OPEX, and power source of Jamnagar-RO-2?",
+      "expected_answer": "Jamnagar-RO-2 has a 40.0 MLD capacity, 3.28 kWh/m3 SEC, 45.0% recovery, $48.0M CAPEX, $0.72/m3 OPEX, and runs on a Wind + Substation power source.",
+      "expected_refusal": false,
+      "required_facts": [
+        "CAPEX $48.0M",
+        "OPEX $0.72/m3",
+        "Wind + Substation power source"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 3. Reverse Osmosis Desalination Plant Telemetry & Economics",
+          "page_number": 3,
+          "exact_quote": "| Jamnagar-RO-2 | 40.0 | 3.28 | 45.0% | 48.0 | 0.72 | Wind + Substation |",
+          "supporting_facts": ["40.0", "48.0", "0.72", "Wind + Substation"]
+        }
+      ],
+      "tags": ["pdf", "table_reasoning"]
+    },
+    {
+      "id": "eval-en-027",
+      "language": "en",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "In Table 2.1, what are the Chloride concentration and alert tier for Veraval-W09 in Gir Somnath?",
+      "expected_answer": "Veraval-W09 in Gir Somnath recorded 1,840 mg/L TDS, 790 mg/L Chloride, a head drop of 0.31 m/yr, and Tier-2 Watch status.",
+      "expected_refusal": false,
+      "required_facts": [
+        "790 mg/L Chloride",
+        "1,840 mg/L TDS",
+        "Tier-2 Watch alert tier"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 2. Multi-Year Coastal Observation Well Telemetry",
+          "page_number": 2,
+          "exact_quote": "| Veraval-W09 | Gir Somnath | 1,840 | 790 | 0.31 | Tier-2 Watch |",
+          "supporting_facts": ["Veraval-W09", "790", "Tier-2 Watch"]
+        }
+      ],
+      "tags": ["pdf", "table_reasoning"]
+    },
+    {
+      "id": "eval-en-028",
+      "language": "en",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "question": "In the Distributed RAG Calibration Matrix table, what candidate counts, RRF constant, and reranker top-K are configured?",
+      "expected_answer": "Dense Vector Search (BAAI/bge-m3 1024-d) and ParadeDB BM25 each retrieve Top 30 candidates, Reciprocal Rank Fusion uses smoothing constant k=60, and the BAAI/bge-reranker-v2-m3 cross-encoder narrows Top 30 down to Top 8 with min_score=0.25.",
+      "expected_refusal": false,
+      "required_facts": [
+        "Top 30 dense and Top 30 BM25 candidates",
+        "RRF smoothing constant k=60",
+        "BAAI/bge-reranker-v2-m3 Top 30 to Top 8"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 2. Hybrid Retrieval, Reranking & Calibration Matrix",
+          "exact_quote": "| Rank Fusion | Reciprocal Rank Fusion | Smoothing constant k=60 | Combines dense and BM25 rankings without score scaling |",
+          "supporting_facts": ["k=60"]
+        },
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 2. Hybrid Retrieval, Reranking & Calibration Matrix",
+          "exact_quote": "| Cross-Encoder Reranker | BAAI/bge-reranker-v2-m3 | Top 30 to Top 8",
+          "supporting_facts": ["Top 30 to Top 8"]
+        }
+      ],
+      "tags": ["html", "table_reasoning"]
+    },
+    {
+      "id": "eval-en-029",
+      "language": "en",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "In the Slide 3 Battery Chemistry Benchmark Matrix, which chemistry offers the lowest levelized cost of storage (LCOS) and which offers the longest cycle life?",
+      "expected_answer": "Sodium-Ion (Na-ion) has the lowest LCOS at $104/MWh (4,200 cycles, 88.0% RTE), while Vanadium Flow (VRFB) has the longest cycle life at 18,000 cycles ($146/MWh LCOS, 76.5% RTE).",
+      "expected_refusal": false,
+      "required_facts": [
+        "Sodium-Ion lowest LCOS at $104/MWh",
+        "Vanadium Flow longest cycle life at 18,000 cycles",
+        "Vanadium Flow LCOS $146/MWh"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 3",
+          "page_number": 3,
+          "exact_quote": "| Sodium-Ion (Na-ion) | 88.0% | 4,200 cycles | 65 C (no derate 52 C) | $104/MWh | High-Heat Buffer |",
+          "supporting_facts": ["$104/MWh", "4,200 cycles"]
+        },
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 3",
+          "page_number": 3,
+          "exact_quote": "| Vanadium Flow (VRFB) | 76.5% | 18,000 cycles | 50 C electrolyte | $146/MWh | Long-Duration 8h |",
+          "supporting_facts": ["18,000 cycles", "$146/MWh"]
+        }
+      ],
+      "tags": ["pptx", "table_reasoning"]
+    },
+    {
+      "id": "eval-en-030",
+      "language": "en",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Why did the Western Coastal Microgrid Consortium reject Vanadium Flow (VRFB) despite its 18,000-cycle lifespan?",
+      "expected_answer": "Slide 3 Speaker Notes state that Vanadium Flow's lower 76.5% round-trip efficiency and large footprint prevented coastal substation adoption, so Mandvi selected LFP (91.4% RTE) and Sodium-ion racks instead.",
+      "expected_refusal": false,
+      "required_facts": [
+        "76.5% round-trip efficiency",
+        "large footprint",
+        "selected LFP and Sodium-ion instead"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 3 > Speaker Notes",
+          "page_number": 3,
+          "exact_quote": "Although Vanadium Flow offers 18,000 cycles, its lower 76.5% round-trip efficiency and large footprint prevented coastal substation adoption.",
+          "supporting_facts": ["76.5% round-trip efficiency", "large footprint"]
+        }
+      ],
+      "tags": ["pptx", "table_reasoning", "speaker_notes"]
+    },
+    {
+      "id": "eval-en-031",
+      "language": "en",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "According to the Crop Stage Schedule table in the Kharif-Rabi Playbook, which crop requires the highest soil moisture trigger and drip line pressure, and what is its NPK fertigation ratio?",
+      "expected_answer": "Sugarcane during its Grand Growth Phase requires the highest soil moisture trigger at 38% VWC and 1.8 Bar drip line pressure, with an NPK fertigation ratio of 250:115:115 kg/ha.",
+      "expected_refusal": false,
+      "required_facts": [
+        "Sugarcane Grand Growth Phase",
+        "38% VWC and 1.8 Bar",
+        "250:115:115 kg/ha NPK ratio"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 2. Soil Moisture Thresholds & Crop Stage Schedule",
+          "exact_quote": "| Sugarcane (गन्ना) | Grand Growth Phase | 38% | 1.8 Bar | 1.7 dS/m | 250:115:115 kg/ha |",
+          "supporting_facts": ["38%", "1.8 Bar", "250:115:115 kg/ha"]
+        }
+      ],
+      "tags": ["mixed_markdown", "table_reasoning"]
+    },
+    {
+      "id": "eval-en-032",
+      "language": "en",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "In the Crop Stage Schedule table, what are the soil moisture trigger, drip pressure, and max EC limit for Wheat at Crown Root Initiation?",
+      "expected_answer": "For Wheat at Crown Root Initiation (CRI, 21 DAS), the table sets a 32% VWC soil moisture trigger, 1.5 Bar drip line pressure, 1.8 dS/m max soil EC limit, and 120:60:40 kg/ha NPK ratio.",
+      "expected_refusal": false,
+      "required_facts": [
+        "Crown Root Initiation (CRI, 21 DAS)",
+        "32% VWC and 1.5 Bar",
+        "1.8 dS/m max soil EC"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 2. Soil Moisture Thresholds & Crop Stage Schedule",
+          "exact_quote": "| Wheat (गेहूँ) | Crown Root Initiation (CRI, 21 DAS) | 32% | 1.5 Bar | 1.8 dS/m | 120:60:40 kg/ha |",
+          "supporting_facts": ["32%", "1.5 Bar", "1.8 dS/m"]
+        }
+      ],
+      "tags": ["mixed_markdown", "table_reasoning"]
+    },
+    {
+      "id": "eval-en-033",
+      "language": "en",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "In Table 3.1 of the Coastal Aquifer Report, what is the combined CAPEX of all three coastal desalination plants?",
+      "expected_answer": "The combined CAPEX of Mandvi-RO-1 ($31.4M), Jamnagar-RO-2 ($48.0M), and Okha-RO-3 ($20.2M) equals $99.6 million.",
+      "expected_refusal": false,
+      "required_facts": [
+        "Mandvi-RO-1 $31.4M",
+        "Jamnagar-RO-2 $48.0M",
+        "Okha-RO-3 $20.2M (total $99.6M)"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 3. Reverse Osmosis Desalination Plant Telemetry & Economics",
+          "page_number": 3,
+          "exact_quote": "| Mandvi-RO-1 | 25.0 | 3.12 | 46.5% | 31.4 | 0.68 | Solar + LFP Grid |",
+          "supporting_facts": ["31.4"]
+        },
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 3. Reverse Osmosis Desalination Plant Telemetry & Economics",
+          "page_number": 3,
+          "exact_quote": "| Jamnagar-RO-2 | 40.0 | 3.28 | 45.0% | 48.0 | 0.72 | Wind + Substation |",
+          "supporting_facts": ["48.0"]
+        },
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 3. Reverse Osmosis Desalination Plant Telemetry & Economics",
+          "page_number": 3,
+          "exact_quote": "| Okha-RO-3 | 15.0 | 3.45 | 43.8% | 20.2 | 0.79 | Hybrid Feeder |",
+          "supporting_facts": ["20.2"]
+        }
+      ],
+      "tags": ["pdf", "table_reasoning", "arithmetic"]
+    },
+    {
+      "id": "eval-en-034",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "conversation_history": [
+        {
+          "role": "user",
+          "content": "Which coastal SWRO facility has the lowest specific energy consumption?"
+        },
+        {
+          "role": "assistant",
+          "content": "Mandvi-RO-1 has the fleet-best specific energy consumption at 3.12 kWh/m3."
+        }
+      ],
+      "question": "What are its OPEX, recovery rate, and power source?",
+      "expected_answer": "Mandvi-RO-1 operates at $0.68/m3 OPEX, a 46.5% permeate recovery rate, and uses a Solar + LFP Grid power source.",
+      "expected_refusal": false,
+      "required_facts": [
+        "OPEX $0.68/m3",
+        "46.5% recovery rate",
+        "Solar + LFP Grid power source"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 3. Reverse Osmosis Desalination Plant Telemetry & Economics",
+          "page_number": 3,
+          "exact_quote": "| Mandvi-RO-1 | 25.0 | 3.12 | 46.5% | 31.4 | 0.68 | Solar + LFP Grid |",
+          "supporting_facts": ["46.5%", "0.68", "Solar + LFP Grid"]
+        }
+      ],
+      "tags": ["multi_turn", "anaphora", "pdf"]
+    },
+    {
+      "id": "eval-en-035",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "conversation_history": [
+        {
+          "role": "user",
+          "content": "Why did Mandvi's primary LFP inverters throttle output on August 14?"
+        },
+        {
+          "role": "assistant",
+          "content": "Ambient inverter bay temperatures reached 46 degrees Celsius during the fault."
+        }
+      ],
+      "question": "How long did that throttling last, and what discharge level did it drop to before cooling opened?",
+      "expected_answer": "The LFP battery inverters throttled peak discharge from 12 MW down to 10.2 MW for 35 minutes until secondary chilled-air louvers opened.",
+      "expected_refusal": false,
+      "required_facts": [
+        "35 minutes duration",
+        "12 MW down to 10.2 MW",
+        "secondary chilled-air louvers opened"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Microgrid LFP Thermal Throttling & Islanding",
+          "page_number": 3,
+          "timestamp_start": 85.5,
+          "timestamp_end": 129.0,
+          "exact_quote": "the primary LFP battery inverters throttled peak discharge from 12 MW down to 10.2 MW for 35 minutes until secondary chilled-air louvers opened.",
+          "supporting_facts": ["12 MW down to 10.2 MW", "35 minutes"]
+        }
+      ],
+      "tags": ["multi_turn", "anaphora", "transcript"]
+    },
+    {
+      "id": "eval-en-036",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "conversation_history": [
+        {
+          "role": "user",
+          "content": "Which battery chemistry in the Q4 Microgrid Briefing has the lowest LCOS?"
+        },
+        {
+          "role": "assistant",
+          "content": "Sodium-Ion (Na-ion) has the lowest LCOS at $104/MWh."
+        }
+      ],
+      "question": "How many cycles and what round-trip efficiency does it provide according to the benchmark table?",
+      "expected_answer": "Sodium-Ion (Na-ion) provides 4,200 cycles and 88.0% round-trip efficiency, with a 65 C thermal limit and no derating at 52 C.",
+      "expected_refusal": false,
+      "required_facts": [
+        "4,200 cycles",
+        "88.0% round-trip efficiency",
+        "65 C thermal limit"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 3",
+          "page_number": 3,
+          "exact_quote": "| Sodium-Ion (Na-ion) | 88.0% | 4,200 cycles | 65 C (no derate 52 C) | $104/MWh | High-Heat Buffer |",
+          "supporting_facts": ["88.0%", "4,200 cycles"]
+        }
+      ],
+      "tags": ["multi_turn", "anaphora", "pptx"]
+    },
+    {
+      "id": "eval-en-037",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "conversation_history": [
+        {
+          "role": "user",
+          "content": "How far offshore does Mandvi-RO-1 discharge its concentrated reject brine?"
+        },
+        {
+          "role": "assistant",
+          "content": "Concentrated reject brine at 68,100 mg/L TDS discharges 950 meters offshore at 14 meters depth."
+        }
+      ],
+      "question": "What dilution ratio and maximum salinity delta must it satisfy at the mixing zone boundary?",
+      "expected_answer": "Environmental permits require a minimum near-field dilution ratio of 1:18 and mandate that benthic salinity delta at the 150-meter mixing zone boundary never exceed 1.2 PSU above ambient seawater.",
+      "expected_refusal": false,
+      "required_facts": [
+        "1:18 minimum dilution ratio",
+        "<= 1.2 PSU benthic salinity delta",
+        "150-meter mixing zone boundary"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 4. Energy Recovery, Cleaning Triggers & Brine Outfall",
+          "page_number": 4,
+          "exact_quote": "Environmental permits require a minimum near-field dilution ratio of 1:18 and mandate that benthic salinity delta at the 150-meter mixing zone boundary never exceed 1.2 PSU above ambient seawater.",
+          "supporting_facts": ["1:18", "150-meter", "1.2 PSU"]
+        }
+      ],
+      "tags": ["multi_turn", "anaphora", "pdf"]
+    },
+    {
+      "id": "eval-en-038",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "hard",
+      "notebook_group": "ai_infra_systems",
+      "conversation_history": [
+        {
+          "role": "user",
+          "content": "What composite score threshold does CitationVerifier apply to streamed sentences?"
+        },
+        {
+          "role": "assistant",
+          "content": "CitationVerifier uses a composite cosine + weighted NLI threshold of 0.70."
+        }
+      ],
+      "question": "What happens in the UI stream if a sentence scores below that threshold?",
+      "expected_answer": "Claims scoring below 0.70 emit an amber unverified indicator with reason Low support without deleting any streamed prose.",
+      "expected_refusal": false,
+      "required_facts": [
+        "amber unverified indicator",
+        "reason Low support",
+        "without deleting streamed prose"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 3. Citation Verification, Caching & Latency SLAs",
+          "exact_quote": "claims below 0.70 emit an amber unverified indicator with reason `Low support` without deleting streamed prose.",
+          "supporting_facts": ["amber unverified indicator", "Low support", "without deleting streamed prose"]
+        }
+      ],
+      "tags": ["multi_turn", "anaphora", "html"]
+    },
+    {
+      "id": "eval-en-039",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "conversation_history": [
+        {
+          "role": "user",
+          "content": "What is the coastal solar curtailment recovery and avoided emissions in the Q4 Microgrid Briefing?"
+        },
+        {
+          "role": "assistant",
+          "content": "Solar curtailment fell from 19.3% to 3.8%, avoiding 42,800 tCO2e per year."
+        }
+      ],
+      "question": "Which grid marginal emission factor was used to audit those avoided emissions?",
+      "expected_answer": "The 42,800 tCO2e/year avoided emissions were independently audited against a Western Grid marginal emission factor of 0.79 tCO2/MWh.",
+      "expected_refusal": false,
+      "required_facts": [
+        "42,800 tCO2e per year",
+        "Western Grid marginal emission factor 0.79 tCO2/MWh"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 4 > Speaker Notes",
+          "page_number": 4,
+          "exact_quote": "Speaker Notes: Avoided emissions of 42,800 tCO2e per year were independently audited against Western Grid marginal emission factor 0.79 tCO2/MWh.",
+          "supporting_facts": ["42,800 tCO2e", "0.79 tCO2/MWh"]
+        }
+      ],
+      "tags": ["multi_turn", "anaphora", "pptx", "speaker_notes"]
+    },
+    {
+      "id": "eval-en-040",
+      "language": "en",
+      "answerable": true,
+      "category": "overview",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "source_ids_filter": ["doc_rag_architecture_en"],
+      "question": "Summarize the main retrieval and verification stages documented in the Distributed Retrieval Architecture Spec.",
+      "expected_answer": "The spec combines split worker ingestion (two-stage Celery chords, 600-800 parent / 150-200 child chunks), hybrid retrieval (pgvector 0.8 HNSW ef_search=100 + ParadeDB BM25 ICU), RRF (k=60), BAAI/bge-reranker-v2-m3 (0.25 refusal gate), XML <source_context> isolation, sentence-level Cosine+NLI citation verification (0.70 threshold), and RedisQueryCache (3600s TTL).",
+      "expected_refusal": false,
+      "required_facts": [
+        "pgvector HNSW and ParadeDB BM25 fused via RRF k=60",
+        "BAAI/bge-reranker-v2-m3 with 0.25 gate",
+        "Cosine + NLI citation verification at 0.70 threshold"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 2. Hybrid Retrieval, Reranking & Calibration Matrix",
+          "exact_quote": "Every user question enters a multi-stage retrieval pipeline combining dense semantic search in pgvector 0.8 with lexical BM25 ranking in ParadeDB `pg_search`.",
+          "supporting_facts": ["pgvector 0.8", "ParadeDB pg_search"]
+        },
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 3. Citation Verification, Caching & Latency SLAs",
+          "exact_quote": "Each cited parent block is scored against all preloaded sibling child chunks using cosine similarity and directional NLI entailment.",
+          "supporting_facts": ["cosine similarity", "directional NLI entailment"]
+        }
+      ],
+      "tags": ["overview", "scoped_source", "html"]
+    },
+    {
+      "id": "eval-en-041",
+      "language": "en",
+      "answerable": true,
+      "category": "overview",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "source_ids_filter": ["doc_climate_board_pptx"],
+      "question": "What does the Q4 Climate Resilience & Grid Micro-Storage Briefing cover overall?",
+      "expected_answer": "The 5-slide briefing covers the 145 MWh coastal microgrid portfolio across Mandvi, Jamnagar, Okha, and Veraval, evening peak-shaving displacing 68% diesel backup, a battery chemistry comparison selecting LFP and Sodium-ion over VRFB, curtailment reduction from 19.3% to 3.8% (42,800 tCO2e/yr avoided), and IP66/C5-M marine hardening plus 14-week harmonic filter lead times.",
+      "expected_refusal": false,
+      "required_facts": [
+        "145 MWh coastal storage portfolio",
+        "LFP, Sodium-ion, and VRFB chemistry comparison",
+        "curtailment recovery and IP66/C5-M marine controls"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 1 > Speaker Notes",
+          "page_number": 1,
+          "exact_quote": "The Western Coastal Microgrid Consortium manages a total committed storage portfolio of 145 MWh across four coastal substations: Mandvi, Jamnagar, Okha, and Veraval.",
+          "supporting_facts": ["145 MWh", "four coastal substations"]
+        },
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 5",
+          "page_number": 5,
+          "exact_quote": "Transformer harmonic filter procurement carries a 14-week vendor lead time for Q1 expansions",
+          "supporting_facts": ["14-week vendor lead time"]
+        }
+      ],
+      "tags": ["overview", "scoped_source", "pptx"]
+    },
+    {
+      "id": "eval-en-042",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "source_ids_filter": ["doc_hydrology_en"],
+      "question": "Within the Coastal Aquifer Report alone, how much monsoon runoff did Porbandar-W02's managed aquifer recharge capture, and how did it affect TDS?",
+      "expected_answer": "Check-dam managed aquifer recharge at Porbandar-W02 captured 4.6 MCM of monsoon runoff, keeping the station in Normal status at 1,410 mg/L TDS.",
+      "expected_refusal": false,
+      "required_facts": [
+        "4.6 MCM of monsoon runoff",
+        "1,410 mg/L TDS",
+        "Normal status"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 2. Multi-Year Coastal Observation Well Telemetry",
+          "page_number": 2,
+          "exact_quote": "Porbandar-W02 remained within Normal status at 1,410 mg/L TDS due to check-dam managed aquifer recharge capturing 4.6 MCM of monsoon runoff.",
+          "supporting_facts": ["4.6 MCM", "1,410 mg/L TDS", "Normal status"]
+        }
+      ],
+      "tags": ["scoped_source", "pdf"]
+    },
+    {
+      "id": "eval-en-043",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "source_ids_filter": ["doc_hydrology_en"],
+      "question": "In the Coastal Aquifer Report, what is the inspection SLA for Tier-2 Advisory alerts, and what examples trigger them?",
+      "expected_answer": "Tier-2 Advisory alerts—triggered by conditions such as intake turbidity > 25 NTU or minor booster vibration—must be inspected within 4 hours.",
+      "expected_refusal": false,
+      "required_facts": [
+        "inspected within 4 hours",
+        "intake turbidity > 25 NTU or minor booster vibration"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 5. Regulatory Compliance & Operational SLAs",
+          "page_number": 5,
+          "exact_quote": "Tier-2 Advisory alerts (such as intake turbidity > 25 NTU or minor booster vibration) must be inspected within 4 hours.",
+          "supporting_facts": ["intake turbidity > 25 NTU", "within 4 hours"]
+        }
+      ],
+      "tags": ["scoped_source", "pdf", "sla"]
+    },
+    {
+      "id": "eval-en-044",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "source_ids_filter": ["doc_agri_advisory_mixed"],
+      "question": "How is water stress distinguished from fungal blight or nitrogen deficiency in the Kharif-Rabi Playbook?",
+      "expected_answer": "Satellite NDVI imagery is merged with field telemetry every 5 days; if a plot's NDVI drops below 0.42 while root-zone volumetric water content (VWC) remains above threshold, it is flagged as fungal blight or nitrogen deficiency instead of water stress.",
+      "expected_refusal": false,
+      "required_facts": [
+        "NDVI merged every 5 days",
+        "NDVI drops below 0.42 while VWC is above threshold",
+        "flagged as fungal blight or nitrogen deficiency"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 4. Mandi Advisory & Farmer Escalation Workflow",
+          "exact_quote": "Satellite NDVI (Normalized Difference Vegetation Index) imagery ko har 5 days par field telemetry ke sath merge kiya jata hai. Jab kisi plot ka NDVI value 0.42 se niche girta hai aur simultaneous root-zone VWC threshold se upar ho, to system ise water-stress ke bajay fungal blight ya nitrogen deficiency ke roop mein flag karta hai.",
+          "supporting_facts": ["every 5 days", "NDVI < 0.42", "fungal blight or nitrogen deficiency"]
+        }
+      ],
+      "tags": ["scoped_source", "mixed_markdown", "hinglish_evidence"]
+    },
+    {
+      "id": "eval-en-045",
+      "language": "en",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "source_ids_filter": ["doc_rag_architecture_en"],
+      "question": "How does the RAG spec store precomputed source summaries and deduplicate embeddings?",
+      "expected_answer": "Stage 2 fans out embedding batches of 64 child chunks backed by SHA-256 deduplication in embedding_cache, and finalize_source_ingestion concludes by storing a 400-token structured JSONB map_summary.",
+      "expected_refusal": false,
+      "required_facts": [
+        "batches of 64 child chunks",
+        "SHA-256 deduplication in embedding_cache",
+        "400-token structured JSONB map_summary"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 1. Split Worker Fleet & Two-Stage Ingestion Chord",
+          "exact_quote": "Stage 2 fans out embedding batches of 64 child chunks backed by SHA-256 deduplication in `embedding_cache` and concludes by generating a 400-token structured JSONB `map_summary` inside `finalize_source_ingestion`.",
+          "supporting_facts": ["64 child chunks", "SHA-256", "400-token structured JSONB map_summary"]
+        }
+      ],
+      "tags": ["scoped_source", "html"]
+    },
+    {
+      "id": "eval-hi-001",
+      "language": "hi",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 के अनुसार मार्च 2025 तक हर घर जल (FHTC) की औसत कवरेज कितनी रही और प्रति व्यक्ति न्यूनतम जल मानक क्या है?",
+      "expected_answer": "मार्च 2025 तक कार्यात्मक घरेलू नल कनेक्शन (FHTC) की औसत कवरेज 94.6% रही और प्रति व्यक्ति प्रति दिन कम से कम 55 लीटर (55 LPCD) सुरक्षित पेयजल अनिवार्य मानक है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "94.6% FHTC औसत कवरेज",
+        "55 लीटर प्रति व्यक्ति प्रति दिन (55 LPCD)"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 1. कार्यकारी सारांश एवं मिशन लक्ष्य",
+          "exact_quote": "मार्च 2025 तक कार्यात्मक घरेलू नल कनेक्शन (FHTC - हर घर जल) की औसत कवरेज 94.6% तक पहुंच चुकी है। प्रत्येक ग्रामीण परिवार को प्रति व्यक्ति प्रति दिन कम से कम 55 लीटर (55 LPCD) सुरक्षित पेयजल उपलब्ध कराना मिशन का अनिवार्य सेवा स्तर मानक है।",
+          "supporting_facts": ["94.6%", "55 लीटर (55 LPCD)"]
+        }
+      ],
+      "tags": ["hindi", "single_hop", "jal_jeevan"]
+    },
+    {
+      "id": "eval-hi-002",
+      "language": "hi",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "सूखा प्रभावित क्षेत्रों में कितने सामुदायिक बोरवेलों पर स्वचालित पीज़ोमीटर लगाए गए हैं और डेटा कितनी देर में भेजा जाता है?",
+      "expected_answer": "18,200 सामुदायिक बोरवेलों पर स्वचालित पीज़ोमीटर लगाए गए हैं, जो प्रत्येक 15 मिनट में जिला प्रयोगशालाओं और राज्य डेटा केंद्र को टेलीमेट्री डेटा भेजते हैं।",
+      "expected_refusal": false,
+      "required_facts": [
+        "18,200 सामुदायिक बोरवेल",
+        "प्रत्येक 15 मिनट में टेलीमेट्री डेटा"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 1. कार्यकारी सारांश एवं मिशन लक्ष्य",
+          "exact_quote": "लंबे समय तक सूखा प्रभावित रहने वाले क्षेत्रों में भू-जल स्तर की गिरावट को ट्रैक करने के लिए 18,200 सामुदायिक बोरवेलों पर स्वचालित पीज़ोमीटर लगाए गए हैं। इन सेंसरों से प्राप्त टेलीमेट्री डेटा प्रत्येक 15 मिनट में जिला जल गुणवत्ता प्रयोगशालाओं और राज्य डेटा केंद्र को भेजा जाता है।",
+          "supporting_facts": ["18,200", "15 मिनट"]
+        }
+      ],
+      "tags": ["hindi", "single_hop", "sensors"]
+    },
+    {
+      "id": "eval-hi-003",
+      "language": "hi",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "BIS IS 10500:2012 मानक तालिका के अनुसार आर्सेनिक और नाइट्रेट की स्वीकार्य सीमा क्या है और क्या इनमें कोई छूट अनुमेय है?",
+      "expected_answer": "आर्सेनिक की स्वीकार्य सीमा 0.01 mg/L और नाइट्रेट (NO3) की स्वीकार्य सीमा 45 mg/L है, तथा इन दोनों पैरामीटरों में कोई छूट (No relaxation) अनुमेय नहीं है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "आर्सेनिक 0.01 mg/L (कोई छूट नहीं)",
+        "नाइट्रेट 45 mg/L (कोई छूट नहीं)"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 2. जल गुणवत्ता मानक एवं रासायनिक सीमाएँ",
+          "exact_quote": "| आर्सेनिक (Arsenic) | 0.01 mg/L | कोई छूट नहीं (No relaxation) | त्वचा घाव व दीर्घकालिक विषाक्तता | साप्ताहिक लैब |",
+          "supporting_facts": ["0.01 mg/L", "कोई छूट नहीं"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 2. जल गुणवत्ता मानक एवं रासायनिक सीमाएँ",
+          "exact_quote": "| नाइट्रेट (Nitrate as NO3) | 45 mg/L | कोई छूट नहीं (No relaxation) | शिशु मेथेमोग्लोबिनेमिया | पाक्षिक लैब |",
+          "supporting_facts": ["45 mg/L", "कोई छूट नहीं"]
+        }
+      ],
+      "tags": ["hindi", "table_reasoning", "bis_standards"]
+    },
+    {
+      "id": "eval-hi-004",
+      "language": "hi",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "जल गुणवत्ता तालिका में फ्लोराइड और लौह तत्व (Iron) की अनुमेय अधिकतम सीमा तथा उनसे जुड़े स्वास्थ्य जोखिम क्या हैं?",
+      "expected_answer": "फ्लोराइड की अनुमेय अधिकतम सीमा 1.5 mg/L है (जोखिम: दंत एवं कंकाल फ्लोरोसिस), जबकि लौह तत्व (Iron) की अनुमेय अधिकतम सीमा 1.0 mg/L है (जोखिम: धात्विक स्वाद व पाइप संक्षारण)।",
+      "expected_refusal": false,
+      "required_facts": [
+        "फ्लोराइड 1.5 mg/L (दंत एवं कंकाल फ्लोरोसिस)",
+        "लौह तत्व 1.0 mg/L (धात्विक स्वाद व पाइप संक्षारण)"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 2. जल गुणवत्ता मानक एवं रासायनिक सीमाएँ",
+          "exact_quote": "| फ्लोराइड (Fluoride) | 1.0 mg/L | 1.5 mg/L | दंत एवं कंकाल फ्लोरोसिस | साप्ताहिक लैब |",
+          "supporting_facts": ["1.5 mg/L", "दंत एवं कंकाल फ्लोरोसिस"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 2. जल गुणवत्ता मानक एवं रासायनिक सीमाएँ",
+          "exact_quote": "| लौह तत्व (Iron) | 0.3 mg/L | 1.0 mg/L | धात्विक स्वाद व पाइप संक्षारण | साप्ताहिक FTK |",
+          "supporting_facts": ["1.0 mg/L", "धात्विक स्वाद व पाइप संक्षारण"]
+        }
+      ],
+      "tags": ["hindi", "table_reasoning"]
+    },
+    {
+      "id": "eval-hi-005",
+      "language": "hi",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "जल जीवन सखी कार्यकर्ता फील्ड टेस्टिंग किट (FTK) से हर महीने कितने सार्वजनिक स्रोतों और आंगनवाड़ी केंद्रों की जांच करती हैं?",
+      "expected_answer": "जल जीवन सखी कार्यकर्ता हर महीने फील्ड टेस्टिंग किट से कम से कम 5 सार्वजनिक स्रोतों और 2 आंगनवाड़ी केंद्रों के पानी की जांच करती हैं।",
+      "expected_refusal": false,
+      "required_facts": [
+        "कम से कम 5 सार्वजनिक स्रोत",
+        "2 आंगनवाड़ी केंद्र"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 2. जल गुणवत्ता मानक एवं रासायनिक सीमाएँ",
+          "exact_quote": "जल जीवन सखी कार्यकर्ताओं को प्रत्येक गांव में फील्ड टेस्टिंग किट (FTK) उपलब्ध कराई गई है, जिससे वे हर महीने कम से कम 5 सार्वजनिक स्रोतों और 2 आंगनवाड़ी केंद्रों के पानी की जांच करती हैं।",
+          "supporting_facts": ["5 सार्वजनिक स्रोतों", "2 आंगनवाड़ी केंद्रों"]
+        }
+      ],
+      "tags": ["hindi", "single_hop", "ftk"]
+    },
+    {
+      "id": "eval-hi-006",
+      "language": "hi",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "राज्यवार सेंसर परिनियोजन तालिका में किस राज्य में सर्वाधिक सेंसर नोड्स हैं और किस राज्य में सबसे कम अलर्ट विलंबता दर्ज की गई है?",
+      "expected_answer": "राजस्थान में सबसे अधिक 26,800 सेंसर नोड्स स्थापित हैं, जबकि गुजरात ने 9.2 मिनट की न्यूनतम औसत अलर्ट विलंबता (और 99.5% सर्वाधिक अपटाइम) दर्ज की है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "राजस्थान में सर्वाधिक 26,800 सेंसर नोड्स",
+        "गुजरात में न्यूनतम 9.2 मिनट अलर्ट विलंबता"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 3. राज्यवार सेंसर परिनियोजन एवं अपटाइम तालिका",
+          "exact_quote": "गुजरात ने 99.5% के साथ सर्वाधिक नेटवर्क अपटाइम और 9.2 मिनट की न्यूनतम औसत अलर्ट विलंबता हासिल की है। वहीं राजस्थान में सबसे अधिक 26,800 सेंसर नोड्स और 1,640 फ्लोराइड-प्रभावित बस्तियाँ दर्ज की गई हैं",
+          "supporting_facts": ["गुजरात 99.5% व 9.2 मिनट", "राजस्थान 26,800 सेंसर नोड्स"]
+        }
+      ],
+      "tags": ["hindi", "table_reasoning"]
+    },
+    {
+      "id": "eval-hi-007",
+      "language": "hi",
+      "answerable": true,
+      "category": "table_reasoning",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "उत्तर प्रदेश और बिहार में सक्रिय ग्राम पंचायतों, सेंसर नोड्स और नेटवर्क अपटाइम की तुलना कीजिए।",
+      "expected_answer": "उत्तर प्रदेश में 11,600 सक्रिय ग्राम पंचायतें, 25,100 सेंसर नोड्स और 99.4% नेटवर्क अपटाइम है (10.1 मिनट विलंबता), जबकि बिहार में 5,500 ग्राम पंचायतें, 13,400 सेंसर नोड्स और 98.8% अपटाइम (13.6 मिनट विलंबता) है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "उत्तर प्रदेश: 11,600 पंचायतें, 25,100 नोड्स, 99.4% अपटाइम",
+        "बिहार: 5,500 पंचायतें, 13,400 नोड्स, 98.8% अपटाइम"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 3. राज्यवार सेंसर परिनियोजन एवं अपटाइम तालिका",
+          "exact_quote": "| उत्तर प्रदेश | 11,600 | 25,100 | 99.4% | 10.1 मिनट | 890 (आर्सेनिक व नाइट्रेट) |",
+          "supporting_facts": ["11,600", "25,100", "99.4%"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 3. राज्यवार सेंसर परिनियोजन एवं अपटाइम तालिका",
+          "exact_quote": "| बिहार | 5,500 | 13,400 | 98.8% | 13.6 मिनट | 1,120 (आर्सेनिक व लौह तत्व) |",
+          "supporting_facts": ["5,500", "13,400", "98.8%"]
+        }
+      ],
+      "tags": ["hindi", "table_reasoning", "comparison"]
+    },
+    {
+      "id": "eval-hi-008",
+      "language": "hi",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "सामुदायिक सौर आरओ (Solar RO) शोधन संयंत्र की उत्पादन क्षमता और LFP बैटरी बैकअप अवधि कितनी है?",
+      "expected_answer": "प्रत्येक मानक सामुदायिक Solar RO + UV संयंत्र की क्षमता 2,000 लीटर प्रति घंटा (LPH) है और इसमें 18 घंटे का लिथियम-आयरन-फॉस्फेट (LFP) बैटरी बैकअप शामिल है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "2,000 लीटर प्रति घंटा (LPH)",
+        "18 घंटे का LFP बैटरी बैकअप"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 4. सौर-आधारित शोधन संयंत्र एवं रखरखाव प्रोटोकॉल",
+          "exact_quote": "प्रत्येक मानक सामुदायिक संयंत्र की क्षमता 2,000 लीटर प्रति घंटा (LPH) है और इसमें बादल छाए रहने की स्थिति के लिए 18 घंटे का लिथियम-आयरन-फॉस्फेट (LFP) बैटरी बैकअप शामिल है।",
+          "supporting_facts": ["2,000 LPH", "18 घंटे"]
+        }
+      ],
+      "tags": ["hindi", "single_hop", "solar_ro"]
+    },
+    {
+      "id": "eval-hi-009",
+      "language": "hi",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "सौर आरओ संयंत्रों में बैकवॉश चक्र कितने घंटों में चलता है और रासायनिक सफाई (CIP) कब अनिवार्य होती है?",
+      "expected_answer": "आरओ मेम्ब्रेन का बैकवॉश चक्र हर 72 घंटे में स्वचालित रूप से चलता है। यदि TMP 15% से अधिक बढ़ जाए या परमीएट प्रवाह दर 12% से नीचे गिर जाए, तो रासायनिक सफाई (CIP) अनिवार्य है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "हर 72 घंटे में स्वचालित बैकवॉश",
+        "TMP 15% से अधिक बढ़ने या प्रवाह दर 12% गिरने पर CIP"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 4. सौर-आधारित शोधन संयंत्र एवं रखरखाव प्रोटोकॉल",
+          "exact_quote": "आरओ मेम्ब्रेन का बैकवॉश चक्र हर 72 घंटे में स्वचालित रूप से चलता है। यदि मेम्ब्रेन पर ट्रांस-मेम्ब्रेन प्रेशर (TMP) 15% से अधिक बढ़ जाए या परमीएट प्रवाह दर 12% से नीचे गिर जाए, तो रासायनिक सफाई (CIP) अनिवार्य है।",
+          "supporting_facts": ["72 घंटे", "TMP 15%", "12%"]
+        }
+      ],
+      "tags": ["hindi", "single_hop", "maintenance_sop"]
+    },
+    {
+      "id": "eval-hi-010",
+      "language": "hi",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "टियर-1 और टियर-2 अलर्ट कब जारी होते हैं और दोनों की समाधान समय-सीमा क्या है?",
+      "expected_answer": "टियर-1 अलर्ट क्लोरीन अवशेष 0.2 mg/L से कम या TDS 500 mg/L से अधिक होने पर जारी होता है (15 मिनट में कार्रवाई)। टियर-2 अलर्ट बैटरी वोल्टेज 20% से नीचे जाने पर जारी होता है (4 घंटे में समाधान)।",
+      "expected_refusal": false,
+      "required_facts": [
+        "टियर-1: क्लोरीन < 0.2 mg/L या TDS > 500 mg/L, 15 मिनट",
+        "टियर-2: बैटरी वोल्टेज < 20%, 4 घंटे"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 4. सौर-आधारित शोधन संयंत्र एवं रखरखाव प्रोटोकॉल",
+          "exact_quote": "टियर-1 (गंभीर अलर्ट) तब सक्रिय होता है जब आउटलेट पानी में क्लोरीन अवशेष 0.2 mg/L से कम हो या TDS 500 mg/L से ऊपर निकल जाए, और इस पर ग्राम जल एवं स्वच्छता समिति (VWSC) को 15 मिनट के भीतर कार्रवाई शुरू करनी होती है। टियर-2 (चेतावनी अलर्ट) बैटरी वोल्टेज 20% से नीचे जाने पर जारी होता है, जिसका समाधान 4 घंटे के भीतर निर्धारित है।",
+          "supporting_facts": ["15 मिनट", "20%", "4 घंटे"]
+        }
+      ],
+      "tags": ["hindi", "single_hop", "sla"]
+    },
+    {
+      "id": "eval-hi-011",
+      "language": "hi",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "वित्त वर्ष 2025-26 का कुल स्वीकृत बजट कितना है और मैदानी बनाम हिमालयी राज्यों के लिए केंद्र-राज्य अनुपात क्या है?",
+      "expected_answer": "कुल स्वीकृत बजट ₹4,280 करोड़ है। मैदानी राज्यों में केंद्र-राज्य अनुपात 50:50 है, जबकि हिमालयी और पूर्वोत्तर राज्यों के लिए यह 90:10 है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "कुल बजट ₹4,280 करोड़",
+        "मैदानी राज्यों में 50:50 और हिमालयी/पूर्वोत्तर राज्यों में 90:10"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 5. वित्तीय आवंटन एवं लेखापरीक्षा नियम",
+          "exact_quote": "वित्त वर्ष 2025-26 के लिए इस स्मार्ट निगरानी एवं जल गुणवत्ता उप-मिशन का कुल स्वीकृत बजट ₹4,280 करोड़ निर्धारित किया गया है। मैदानी राज्यों में पूंजीगत व्यय केंद्र और राज्य सरकार के बीच 50:50 के अनुपात में साझा किया जाता है, जबकि हिमालयी और पूर्वोत्तर राज्यों के लिए यह वित्तपोषण अनुपात 90:10 रखा गया है।",
+          "supporting_facts": ["₹4,280 करोड़", "50:50", "90:10"]
+        }
+      ],
+      "tags": ["hindi", "single_hop", "budget"]
+    },
+    {
+      "id": "eval-hi-012",
+      "language": "hi",
+      "answerable": true,
+      "category": "single_hop",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "परियोजना लागत का कितना प्रतिशत वार्षिक O&M निधि में रखा जाता है और सोशल ऑडिट कितने अंतराल पर होता है?",
+      "expected_answer": "कुल परियोजना लागत का न्यूनतम 15% हिस्सा वार्षिक संचालन एवं रखरखाव (O&M) निधि के लिए रखा जाता है, और हर तिमाही (90 दिनों में एक बार) ग्राम सभा की उपस्थिति में सोशल ऑडिट अनिवार्य है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "न्यूनतम 15% वार्षिक O&M निधि",
+        "हर तिमाही (90 दिनों में एक बार) सोशल ऑडिट"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 5. वित्तीय आवंटन एवं लेखापरीक्षा नियम",
+          "exact_quote": "कुल परियोजना लागत का न्यूनतम 15% हिस्सा वार्षिक संचालन एवं रखरखाव (O&M) निधि के रूप में अलग रखा जाता है। इसके अतिरिक्त, प्रत्येक ग्राम पंचायत में हर तिमाही (90 दिनों में एक बार) ग्राम सभा की उपस्थिति में सोशल ऑडिट कराना अनिवार्य है",
+          "supporting_facts": ["15% O&M", "हर तिमाही (90 दिनों में एक बार) सोशल ऑडिट"]
+        }
+      ],
+      "tags": ["hindi", "single_hop", "audit"]
+    },
+    {
+      "id": "eval-hi-013",
+      "language": "hi",
+      "answerable": true,
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "पांचों राज्यों में स्थापित कुल सेंसर नोड्स और प्रभावित बस्तियों की स्थिति को देखते हुए मध्य प्रदेश और राजस्थान की मुख्य समस्याएँ क्या हैं?",
+      "expected_answer": "पांचों राज्यों में कुल 1,12,400 सेंसर नोड्स स्थापित हैं। इनमें राजस्थान में सर्वाधिक 26,800 नोड्स और 1,640 बस्तियाँ (फ्लोराइड व उच्च TDS) प्रभावित हैं, जबकि मध्य प्रदेश में 22,500 नोड्स व 585 बस्तियाँ (लौह तत्व व फ्लोराइड) प्रभावित हैं।",
+      "expected_refusal": false,
+      "required_facts": [
+        "कुल 1,12,400 सेंसर नोड्स",
+        "राजस्थान: 1,640 बस्तियाँ (फ्लोराइड व उच्च TDS)",
+        "मध्य प्रदेश: 585 बस्तियाँ (लौह तत्व व फ्लोराइड)"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 1. कार्यकारी सारांश एवं मिशन लक्ष्य",
+          "exact_quote": "इस कार्यक्रम के तहत कुल 1,12,400 डिजिटल फ्लो, प्रेशर और रासायनिक सेंसर नोड्स स्थापित किए गए हैं।",
+          "supporting_facts": ["1,12,400 सेंसर नोड्स"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 3. राज्यवार सेंसर परिनियोजन एवं अपटाइम तालिका",
+          "exact_quote": "| राजस्थान | 11,200 | 26,800 | 98.9% | 12.8 मिनट | 1,640 (फ्लोराइड व उच्च TDS) |",
+          "supporting_facts": ["राजस्थान 1,640"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 3. राज्यवार सेंसर परिनियोजन एवं अपटाइम तालिका",
+          "exact_quote": "| मध्य प्रदेश | 10,800 | 22,500 | 99.1% | 11.4 मिनट | 585 (लौह तत्व व फ्लोराइड) |",
+          "supporting_facts": ["मध्य प्रदेश 585"]
+        }
+      ],
+      "tags": ["hindi", "multi_hop", "table_reasoning"]
+    },
+    {
+      "id": "eval-hi-014",
+      "language": "hi",
+      "answerable": true,
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "यदि टियर-1 और टियर-2 दोनों प्रोटोकॉल की तुलना करें, तो पांचों राज्यों के कुल 99.2% नेटवर्क अपटाइम और सोलर आरओ बैकअप प्रणाली कैसे एक-दूसरे को सहारा देते हैं?",
+      "expected_answer": "पांचों राज्यों का औसत सेंसर अपटाइम 99.2% है जिसे सौर ऊर्जा बैकअप और डुअल-सिम LoRaWAN गेटवे से हासिल किया गया, जबकि सोलर आरओ संयंत्रों में 18 घंटे की LFP बैटरी वोल्टेज 20% से नीचे जाने पर 4 घंटे के भीतर टियर-2 अलर्ट से बैटरी विफलता रोकी जाती है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "99.2% औसत सेंसर अपटाइम",
+        "सौर ऊर्जा बैकअप व डुअल-सिम LoRaWAN गेटवे",
+        "20% बैटरी पर टियर-2 अलर्ट का 4 घंटे में समाधान"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 3. राज्यवार सेंसर परिनियोजन एवं अपटाइम तालिका",
+          "exact_quote": "वर्ष 2025 की तीसरी तिमाही के प्रदर्शन मूल्यांकन में पांचों राज्यों ने कुल मिलाकर 99.2% औसत सेंसर नेटवर्क अपटाइम दर्ज किया है। डेटा पैकेट विलंबता (alert latency) का लक्ष्य 15 मिनट से कम रखा गया है, जिसे सौर ऊर्जा बैकअप और डुअल-सिम LoRaWAN-सेल्यूलर गेटवे के माध्यम से पूरा किया गया।",
+          "supporting_facts": ["99.2%", "डुअल-सिम LoRaWAN-सेल्यूलर गेटवे"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 4. सौर-आधारित शोधन संयंत्र एवं रखरखाव प्रोटोकॉल",
+          "exact_quote": "टियर-2 (चेतावनी अलर्ट) बैटरी वोल्टेज 20% से नीचे जाने पर जारी होता है, जिसका समाधान 4 घंटे के भीतर निर्धारित है।",
+          "supporting_facts": ["20%", "4 घंटे"]
+        }
+      ],
+      "tags": ["hindi", "multi_hop"]
+    },
+    {
+      "id": "eval-hi-015",
+      "language": "hi",
+      "answerable": true,
+      "category": "cross_lingual",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "कोस्टल एक्वीफर रिपोर्ट के अनुसार मांडवी-W04 और मुंद्रा-W11 कुओं में TDS तथा क्लोराइड का स्तर कितना दर्ज किया गया है?",
+      "expected_answer": "कच्छ क्षेत्र के मांडवी-W04 में TDS 3,420 mg/L और क्लोराइड 1,680 mg/L दर्ज हुआ, जबकि मुंद्रा-W11 में TDS 2,890 mg/L और क्लोराइड 1,310 mg/L रहा।",
+      "expected_refusal": false,
+      "required_facts": [
+        "मांडवी-W04: TDS 3,420 mg/L व क्लोराइड 1,680 mg/L",
+        "मुंद्रा-W11: TDS 2,890 mg/L व क्लोराइड 1,310 mg/L"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 2. Multi-Year Coastal Observation Well Telemetry",
+          "page_number": 2,
+          "exact_quote": "| Mandvi-W04 | Kachchh | 3,420 | 1,680 | 0.58 | Tier-1 Critical |",
+          "supporting_facts": ["3,420", "1,680"]
+        },
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 2. Multi-Year Coastal Observation Well Telemetry",
+          "page_number": 2,
+          "exact_quote": "| Mundra-W11 | Kachchh | 2,890 | 1,310 | 0.49 | Tier-1 Critical |",
+          "supporting_facts": ["2,890", "1,310"]
+        }
+      ],
+      "tags": ["hindi", "cross_lingual", "pdf"]
+    },
+    {
+      "id": "eval-hi-016",
+      "language": "hi",
+      "answerable": true,
+      "category": "cross_lingual",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "कोस्टल एक्वीफर रिपोर्ट में तीनों डिसैलिनेशन संयंत्रों की कुल संयुक्त क्षमता कितनी है और जामनगर-RO-2 की रिकवरी दर क्या है?",
+      "expected_answer": "तीनों तटीय डिसैलिनेशन संयंत्रों की कुल क्षमता 80.0 MLD है, और जामनगर-RO-2 की क्षमता 40.0 MLD तथा रिकवरी दर 45.0% है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "कुल संयुक्त क्षमता 80.0 MLD",
+        "जामनगर-RO-2 की रिकवरी दर 45.0%"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 3. Reverse Osmosis Desalination Plant Telemetry & Economics",
+          "page_number": 3,
+          "exact_quote": "| Jamnagar-RO-2 | 40.0 | 3.28 | 45.0% | 48.0 | 0.72 | Wind + Substation |",
+          "supporting_facts": ["Jamnagar-RO-2", "45.0%"]
+        },
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 3. Reverse Osmosis Desalination Plant Telemetry & Economics",
+          "page_number": 3,
+          "exact_quote": "Combined fleet capacity totals 80.0 MLD.",
+          "supporting_facts": ["80.0 MLD"]
+        }
+      ],
+      "tags": ["hindi", "cross_lingual", "pdf"]
+    },
+    {
+      "id": "eval-hi-017",
+      "language": "hi",
+      "answerable": true,
+      "category": "cross_lingual",
+      "difficulty": "hard",
+      "notebook_group": "ai_infra_systems",
+      "question": "डिस्ट्रीब्यूटेड रिट्रीवल स्पेसिफिकेशन के अनुसार हाइब्रिड रिट्रीवल और रीरैंकिंग की लेटेंसी सीमा तथा पहली टोकन (TTFT) की समय-सीमा क्या रखी गई है?",
+      "expected_answer": "हाइब्रिड रिट्रीवल और रीरैंकिंग के लिए एंड-टू-एंड लेटेंसी लक्ष्य 400 ms से कम और पहले टोकन (TTFT) का लक्ष्य 2.0 सेकंड से कम रखा गया है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "रिट्रीवल + रीरैंकिंग 400 ms से कम",
+        "TTFT 2.0 सेकंड से कम"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 3. Citation Verification, Caching & Latency SLAs",
+          "exact_quote": "End-to-end latency targets require hybrid retrieval plus reranking under 400 ms and time-to-first-token (TTFT) under 2.0 seconds.",
+          "supporting_facts": ["under 400 ms", "under 2.0 seconds"]
+        }
+      ],
+      "tags": ["hindi", "cross_lingual", "html"]
+    },
+    {
+      "id": "eval-hi-018",
+      "language": "hi",
+      "answerable": true,
+      "category": "cross_lingual",
+      "difficulty": "hard",
+      "notebook_group": "ai_infra_systems",
+      "question": "RAG सिस्टम में क्रॉस-एनकोडर रीरैंकर के लिए कौन-सा मॉडल और न्यूनतम अस्वीकृति स्कोर (min_score) उपयोग होता है?",
+      "expected_answer": "क्रॉस-एनकोडर रीरैंकर के रूप में BAAI/bge-reranker-v2-m3 मॉडल का उपयोग होता है, जो टॉप 30 उम्मीदवारों को घटाकर टॉप 8 करता है और 0.25 से कम स्कोर पर अस्वीकृति (refusal) ट्रिगर करता है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "BAAI/bge-reranker-v2-m3 मॉडल",
+        "0.25 से कम स्कोर पर अस्वीकृति"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 2. Hybrid Retrieval, Reranking & Calibration Matrix",
+          "exact_quote": "Triggers grounded refusal when evidence score falls below 0.25",
+          "supporting_facts": ["0.25"]
+        },
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 2. Hybrid Retrieval, Reranking & Calibration Matrix",
+          "exact_quote": "| Cross-Encoder Reranker | BAAI/bge-reranker-v2-m3 | Top 30 to Top 8",
+          "supporting_facts": ["BAAI/bge-reranker-v2-m3"]
+        }
+      ],
+      "tags": ["hindi", "cross_lingual", "html"]
+    },
+    {
+      "id": "eval-hi-019",
+      "language": "hi",
+      "answerable": true,
+      "category": "cross_lingual",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Q4 क्लाइमेट माइक्रोग्रिड ब्रीफिंग के अनुसार बैटरी ऊर्जा भंडारण प्रणाली (BESS) लगने के बाद सौर ऊर्जा कटौती (curtailment) कितने प्रतिशत से घटकर कितनी रह गई?",
+      "expected_answer": "BESS कमीशनिंग के बाद सौर ऊर्जा कटौती FY2024 के 19.3% से घटकर 3.8% रह गई।",
+      "expected_refusal": false,
+      "required_facts": [
+        "19.3% से घटकर 3.8%"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 4",
+          "page_number": 4,
+          "exact_quote": "Solar curtailment dropped from 19.3% in FY2024 to 3.8% after BESS commissioning",
+          "supporting_facts": ["19.3%", "3.8%"]
+        }
+      ],
+      "tags": ["hindi", "cross_lingual", "pptx"]
+    },
+    {
+      "id": "eval-hi-020",
+      "language": "hi",
+      "answerable": true,
+      "category": "cross_lingual",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Q4 माइक्रोग्रिड ब्रीफिंग में संध्याकालीन पीक-शेविंग विंडो क्या है और कुल इन्वर्टर रेटिंग कितनी है?",
+      "expected_answer": "संध्याकालीन पीक-शेविंग डिस्पैच विंडो 18:00 से 22:00 IST तक चलती है और इसकी कुल इन्वर्टर रेटिंग 48 MW है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "18:00 से 22:00 IST",
+        "48 MW कुल इन्वर्टर रेटिंग"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 2",
+          "page_number": 2,
+          "exact_quote": "Evening peak-shaving dispatch window runs 18:00 to 22:00 IST with 48 MW aggregate inverter rating",
+          "supporting_facts": ["18:00 to 22:00 IST", "48 MW"]
+        }
+      ],
+      "tags": ["hindi", "cross_lingual", "pptx"]
+    },
+    {
+      "id": "eval-hi-021",
+      "language": "hi",
+      "answerable": true,
+      "category": "cross_lingual",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "खरीफ-रबी स्मार्ट सिंचाई प्लेबुक के अनुसार PM-KUSUM Component-B योजना में सोलर पंपों पर कुल सब्सिडी और किसान का प्रारंभिक अंशदान कितना है?",
+      "expected_answer": "PM-KUSUM Component-B के तहत 5 HP और 7.5 HP सोलर पंपों पर कुल 60% सब्सिडी (30% केंद्र + 30% राज्य) और 30% ऋण मिलता है, जिससे किसान को केवल 10% प्रारंभिक अंशदान देना होता है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "60% सब्सिडी (30% केंद्र + 30% राज्य)",
+        "30% संस्थागत ऋण",
+        "10% किसान अंशदान"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 3. Drip Line Maintenance & Pressure Drop SOP",
+          "exact_quote": "PM-KUSUM Component-B योजना के तहत 5 HP और 7.5 HP के स्टैंडअलोन सोलर कृषि पंपों पर कुल 60% सब्सिडी (30% केंद्र सरकार + 30% राज्य सरकार) और 30% संस्थागत ऋण की सुविधा उपलब्ध है, जिससे किसान को केवल 10% प्रारंभिक अंशदान देना होता है।",
+          "supporting_facts": ["60%", "30%", "10%"]
+        }
+      ],
+      "tags": ["hindi", "cross_lingual", "mixed_markdown"]
+    },
+    {
+      "id": "eval-hi-022",
+      "language": "hi",
+      "answerable": true,
+      "category": "cross_lingual",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "कठोर जल (Hard water) वाले क्षेत्रों में ड्रिप लाइन स्केलिंग हटाने के लिए एसिड फ्लशिंग की प्रक्रिया और pH लक्ष्य क्या है?",
+      "expected_answer": "जहाँ पानी का pH 7.8 से ऊपर हो, वहाँ हर 30 दिन पर 85% फॉस्फोरिक एसिड से पानी का अस्थायी pH 2.5 पर लाया जाता है, इसे 20 मिनट तक प्रवाहित करने के बाद 30 मिनट तक साफ पानी से फ्लश किया जाता है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "हर 30 दिन पर",
+        "85% फॉस्फोरिक एसिड से pH 2.5",
+        "20 मिनट प्रवाह व 30 मिनट साफ पानी से फ्लश"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 3. Drip Line Maintenance & Pressure Drop SOP",
+          "exact_quote": "Hard water zones (जहाँ पानी का pH 7.8 से ऊपर और calcium carbonate scaling अधिक हो) में हर 30 दिन पर acid injection flushing की जाती है। इसके लिए 85% phosphoric acid का उपयोग करके सिंचाई जल का अस्थायी pH 2.5 पर लाया जाता है और 20 मिनट तक ड्रिप लाइन में प्रवाहित करने के बाद 30 मिनट के लिए साफ पानी से फ्लश किया जाता है।",
+          "supporting_facts": ["30 दिन", "pH 2.5", "20 मिनट", "30 मिनट"]
+        }
+      ],
+      "tags": ["hindi", "cross_lingual", "mixed_markdown"]
+    },
+    {
+      "id": "eval-hi-023",
+      "language": "hi",
+      "answerable": true,
+      "category": "cross_lingual",
+      "difficulty": "hard",
+      "notebook_group": "bharat_agri_iot",
+      "question": "खरीफ-रबी प्लेबुक की तालिका के अनुसार टमाटर और कपास की फसलों के लिए अधिकतम मिट्टी EC सीमा और सिंचाई नमी ट्रिगर क्या हैं?",
+      "expected_answer": "टमाटर (Fruit Setting चरण) के लिए नमी ट्रिगर 36% VWC, दबाव 1.6 Bar और अधिकतम EC सीमा 1.5 dS/m है। कपास (Boll Formation चरण) के लिए नमी ट्रिगर 28% VWC, दबाव 1.4 Bar और अधिकतम EC सीमा 2.4 dS/m है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "टमाटर: 36% VWC, 1.5 dS/m EC",
+        "कपास: 28% VWC, 2.4 dS/m EC"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 2. Soil Moisture Thresholds & Crop Stage Schedule",
+          "exact_quote": "| Cotton (कपास) | Boll Formation & Flowering | 28% | 1.4 Bar | 2.4 dS/m | 100:50:50 kg/ha |",
+          "supporting_facts": ["28%", "2.4 dS/m"]
+        },
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 2. Soil Moisture Thresholds & Crop Stage Schedule",
+          "exact_quote": "| Tomato (टमाटर) | Fruit Setting & Early Ripening | 36% | 1.6 Bar | 1.5 dS/m | 150:80:100 kg/ha |",
+          "supporting_facts": ["36%", "1.5 dS/m"]
+        }
+      ],
+      "tags": ["hindi", "cross_lingual", "table_reasoning"]
+    },
+    {
+      "id": "eval-hi-024",
+      "language": "hi",
+      "answerable": true,
+      "category": "cross_document",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "मानसून ऑडियो ट्रांसक्रिप्ट और हिंदी पेयजल प्रतिवेदन दोनों के आधार पर बताइए कि मानसून के दौरान मांडवी आरओ संयंत्र में प्री-फिल्टर बैकवॉश अंतराल कैसे बदला गया और मानक सामुदायिक सौर आरओ का बैकवॉश चक्र कितना होता है?",
+      "expected_answer": "ऑडियो ट्रांसक्रिप्ट के अनुसार मानसून में TMP 15% पार होने पर मांडवी-RO-1 का सैंड प्री-फिल्टर बैकवॉश अंतराल 12 घंटे से घटाकर 6 घंटे किया गया, जबकि हिंदी प्रतिवेदन के अनुसार मानक सामुदायिक सोलर आरओ मेम्ब्रेन का स्वचालित बैकवॉश चक्र हर 72 घंटे में चलता है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "मांडवी-RO-1 प्री-फिल्टर बैकवॉश 12 घंटे से घटाकर 6 घंटे",
+        "सामुदायिक सोलर आरओ बैकवॉश हर 72 घंटे में"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Hinglish Plant Maintenance & Energy Recovery",
+          "page_number": 2,
+          "timestamp_start": 42.0,
+          "timestamp_end": 85.0,
+          "exact_quote": "humne automated CIP acid-alkali cycle trigger kiya aur sand pre-filter backwash interval ko 12 hours se ghatakar 6 hours kar diya.",
+          "supporting_facts": ["12 hours se ghatakar 6 hours"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 4. सौर-आधारित शोधन संयंत्र एवं रखरखाव प्रोटोकॉल",
+          "exact_quote": "आरओ मेम्ब्रेन का बैकवॉश चक्र हर 72 घंटे में स्वचालित रूप से चलता है।",
+          "supporting_facts": ["72 घंटे"]
+        }
+      ],
+      "tags": ["hindi", "cross_document", "transcript", "hindi_markdown"]
+    },
+    {
+      "id": "eval-hi-025",
+      "language": "hi",
+      "answerable": true,
+      "category": "overview",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "source_ids_filter": ["doc_jal_jeevan_hi"],
+      "question": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 के मुख्य निष्कर्षों का संक्षिप्त सारांश प्रस्तुत करें।",
+      "expected_answer": "प्रतिवेदन के अनुसार पांच राज्यों की 48,500 ग्राम पंचायतों में 1,12,400 सेंसर व 18,200 पीज़ोमीटर लगाए गए हैं, FHTC कवरेज 94.6% (55 LPCD) तथा नेटवर्क अपटाइम 99.2% है। यह BIS IS 10500:2012 के 12 पैरामीटर, 4,647 बस्तियों में 2,000 LPH सोलर RO (18-घंटे LFP बैकअप), टियर-1/टियर-2 अलर्ट और ₹4,280 करोड़ के बजट व त्रैमासिक सोशल ऑडिट को कवर करता है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "48,500 ग्राम पंचायतों में 1,12,400 सेंसर व 99.2% अपटाइम",
+        "BIS IS 10500:2012 मानक व 2,000 LPH सोलर RO संयंत्र",
+        "₹4,280 करोड़ बजट व त्रैमासिक सोशल ऑडिट"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025",
+          "exact_quote": "देश के पांच प्राथमिकता वाले राज्यों में 48,500 ग्राम पंचायतों को वास्तविक समय (real-time) जल गुणवत्ता निगरानी नेटवर्क से जोड़ा गया है। इस कार्यक्रम के तहत कुल 1,12,400 डिजिटल फ्लो, प्रेशर और रासायनिक सेंसर नोड्स स्थापित किए गए हैं।",
+          "supporting_facts": ["48,500 ग्राम पंचायतों", "1,12,400 सेंसर नोड्स"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 5. वित्तीय आवंटन एवं लेखापरीक्षा नियम",
+          "exact_quote": "वित्त वर्ष 2025-26 के लिए इस स्मार्ट निगरानी एवं जल गुणवत्ता उप-मिशन का कुल स्वीकृत बजट ₹4,280 करोड़ निर्धारित किया गया है।",
+          "supporting_facts": ["₹4,280 करोड़"]
+        }
+      ],
+      "tags": ["hindi", "overview", "scoped_source"]
+    },
+    {
+      "id": "eval-mix-001",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "Bharat Smart Krishi Grid mein ek LoRaWAN gateway kitne hectare cluster ko cover karta hai, uski range aur battery backup kitna hai?",
+      "expected_answer": "Har 5-hectare cluster mein ek solar-powered LoRaWAN gateway install hota hai, jiski rural line-of-sight range 8.5 km hai aur ismein 72 hours ka LiFePO4 battery backup diya gaya hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "5-hectare cluster",
+        "8.5 km rural line-of-sight range",
+        "72 hours LiFePO4 battery backup"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition)",
+          "exact_quote": "Bharat Smart Krishi Grid ke under har 5-hectare cluster mein ek solar-powered LoRaWAN gateway install kiya jata hai, jo multi-depth soil moisture, electrical conductivity (EC), aur ambient canopy temperature track karta hai. Ek standard LoRaWAN gateway ki rural line-of-sight range 8.5 km hoti hai aur ismein 72 hours ka LiFePO4 battery backup diya gaya hai.",
+          "supporting_facts": ["5-hectare", "8.5 km", "72 hours"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "single_hop", "iot"]
+    },
+    {
+      "id": "eval-mix-002",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "Field nodes se MQTT telemetry packet kitni der mein aata hai aur Node Offline Warning kab trigger hoti hai?",
+      "expected_answer": "Har field node se 64-byte encrypted MQTT telemetry packet har 15 minute mein aata hai; agar lagatar 3 cycles (45 minute) tak koi packet nahi milta to Node Offline Warning trigger hoti hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "64-byte MQTT packet every 15 minutes",
+        "3 consecutive cycles (45 minutes) triggers Node Offline Warning"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 1. Field IoT Architecture & LoRaWAN Telemetry",
+          "exact_quote": "प्रत्येक फील्ड नोड से 64-byte का एन्क्रिप्टेड MQTT टेलीमेट्री पैकेट हर 15 मिनट में भेजा जाता है। यदि लगातार 3 चक्रों (45 मिनट) तक कोई पैकेट प्राप्त नहीं होता है, तो सिस्टम किसान के मोबाइल ऐप और स्थानीय क्लस्टर ऑपरेटर को \"Node Offline Warning\" भेज देता है।",
+          "supporting_facts": ["64-byte", "15 मिनट", "3 चक्रों (45 मिनट)"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "cross_script"]
+    },
+    {
+      "id": "eval-mix-003",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "Soil moisture probes kin do depths par lagaye jate hain aur sensor calibration accuracy kitni hai?",
+      "expected_answer": "Soil probes 15 cm (root-zone monitoring) aur 45 cm (deep percolation tracking) par lagaye jate hain, aur root-zone sensor calibration accuracy +/- 2% VWC rakhi gayi hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "15 cm root-zone and 45 cm deep percolation",
+        "+/- 2% volumetric water content (VWC) accuracy"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 1. Field IoT Architecture & LoRaWAN Telemetry",
+          "exact_quote": "Soil probes ko do depths par lagaya jata hai: root-zone monitoring ke liye 15 cm aur deep percolation tracking ke liye 45 cm.",
+          "supporting_facts": ["15 cm", "45 cm"]
+        },
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 1. Field IoT Architecture & LoRaWAN Telemetry",
+          "exact_quote": "Root-zone sensor ki calibration accuracy +/- 2% volumetric water content (VWC) rakhi gayi hai",
+          "supporting_facts": ["+/- 2%"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "multi_hop"]
+    },
+    {
+      "id": "eval-mix-004",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "Drip line mein pressure 1.2 Bar se kam hone par backwash aur sediment flushing ka kya procedure hai?",
+      "expected_answer": "Agar main manifold pressure 1.2 Bar se kam ho (>25% drop), to pehle sand media aur disc filter backwash valve 4 minute chalayi jati hai; agar phir bhi drop 15% se zyada rahe to sub-main flush caps khol kar 90 seconds sediment flushing ki jati hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "4 minute sand media and disc filter backwash",
+        "90 seconds lateral sub-main sediment flushing if drop > 15%"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 3. Drip Line Maintenance & Pressure Drop SOP",
+          "exact_quote": "यदि main manifold पर pressure 1.2 Bar से कम हो जाए (अर्थात pressure drop 25% से अधिक हो), तो ऑपरेटर को सबसे पहले sand media filter और disc filter की backwash valve 4 मिनट तक चलानी चाहिए। Agar pressure drop backwash ke baad bhi 15% se zyada rahe, to lateral sub-main flush caps khol kar 90 seconds tak sediment flushing ki jati hai.",
+          "supporting_facts": ["4 मिनट", "15%", "90 seconds"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "sop"]
+    },
+    {
+      "id": "eval-mix-005",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "Kisan Call Center aur KVK par crop stress alert ka escalation SLA kitna hai aur farmer ko kis language mein message bheja jata hai?",
+      "expected_answer": "Serious crop stress alert ka escalation SLA 30 minutes hai, aur farmer ko Hindi aur Gujarati language mein automated WhatsApp voice note aur SMS se advisory bheji jati hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "30 minutes escalation SLA",
+        "Hindi and Gujarati WhatsApp voice note and SMS"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 4. Mandi Advisory & Farmer Escalation Workflow",
+          "exact_quote": "Kisan Call Center aur Krishi Vigyan Kendra (KVK) विशेषज्ञों के साथ जुड़े इस प्लेटफॉर्म पर किसी भी गंभीर फसल तनाव अलर्ट का escalation SLA 30 minutes तय किया गया है। अलर्ट जारी होने के बाद किसान को हिंदी और गुजराती भाषा में स्वचालित WhatsApp वॉयस नोट और SMS द्वारा उपचार की अनुशंसा भेजी जाती है।",
+          "supporting_facts": ["30 minutes", "हिंदी और गुजराती"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "workflow"]
+    },
+    {
+      "id": "eval-mix-006",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Mandvi-RO-1 plant ki steady-state energy consumption (SEC) aur dry-season vs monsoon fouling conditions kya thi?",
+      "expected_answer": "Steady-state mein Mandvi-RO-1 ki SEC 3.12 kWh/m3 hai, lekin monsoon mein jab turbidity 6 NTU se 38 NTU pahunchi aur membrane fouling 14% badhi, tab SEC 3.24 kWh/m3 par stable rahi.",
+      "expected_refusal": false,
+      "required_facts": [
+        "steady-state SEC 3.12 kWh/m3",
+        "turbidity spiked 6 to 38 NTU with 14% fouling",
+        "monsoon SEC 3.24 kWh/m3"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 3. Reverse Osmosis Desalination Plant Telemetry & Economics",
+          "page_number": 3,
+          "exact_quote": "Mandvi-RO-1 achieves the fleet-best specific energy consumption (SEC) of 3.12 kWh/m3",
+          "supporting_facts": ["3.12 kWh/m3"]
+        },
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Monsoon Desalination Turbidity & Fouling",
+          "page_number": 1,
+          "timestamp_start": 0.0,
+          "timestamp_end": 41.5,
+          "exact_quote": "coastal intake turbidity spiked from a dry-season baseline of 6 NTU to 38 NTU, causing reverse osmosis membrane fouling rates to increase by 14%",
+          "supporting_facts": ["6 NTU to 38 NTU", "14%"]
+        },
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Hinglish Plant Maintenance & Energy Recovery",
+          "page_number": 2,
+          "timestamp_start": 42.0,
+          "timestamp_end": 85.0,
+          "exact_quote": "jisse specific energy consumption 3.24 kWh/m3 par stable raha.",
+          "supporting_facts": ["3.24 kWh/m3"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "cross_document"]
+    },
+    {
+      "id": "eval-mix-007",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "question": "RAG pipeline mein RedisQueryCache ka TTL kitna hai aur source changes par cache invalidation kaise hota hai?",
+      "expected_answer": "RedisQueryCache ka TTL 3600s hai aur yeh version-keyed hai, jahan notebooks.notebook_version increment hone par O(1) invalidation hota hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "TTL=3600s",
+        "version-keyed via notebooks.notebook_version increments",
+        "O(1) invalidation"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 2. Hybrid Retrieval, Reranking & Calibration Matrix",
+          "exact_quote": "| Redis Query Cache | RedisQueryCache | TTL=3600s, version-keyed |",
+          "supporting_facts": ["TTL=3600s", "version-keyed"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "html"]
+    },
+    {
+      "id": "eval-mix-008",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "question": "Distributed RAG Spec ke hisaab se ParadeDB BM25 search mein kaun-sa tokenizer use hota hai aur kis liye?",
+      "expected_answer": "ParadeDB pg_search BM25 mein ICU multilingual tokenizer use hota hai (Top 30 candidates), jo Latin aur Devanagari scripts mein exact entity, acronym aur keyword matching support karta hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "ICU multilingual tokenizer",
+        "Latin and Devanagari scripts",
+        "Top 30 candidates"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 2. Hybrid Retrieval, Reranking & Calibration Matrix",
+          "exact_quote": "Lexical BM25 queries push `notebook_id` and selected `source_ids` directly into `paradedb.boolean` using an ICU multilingual tokenizer that supports both Latin and Devanagari scripts.",
+          "supporting_facts": ["ICU multilingual tokenizer", "Latin and Devanagari"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "html", "bm25"]
+    },
+    {
+      "id": "eval-mix-009",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Mandvi desalination microgrid ne primary spinning reserve ke liye kaun-si battery chemistry choose ki aur uske cycles & efficiency kya hain?",
+      "expected_answer": "Mandvi desalination microgrid ne primary spinning reserve ke liye LFP (LiFePO4) choose ki, jiski round-trip efficiency 91.4% aur cycle life 6,500 cycles hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "LFP (LiFePO4) primary spinning reserve",
+        "91.4% round-trip efficiency",
+        "6,500 cycles"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 3 > Speaker Notes",
+          "page_number": 3,
+          "exact_quote": "Mandvi desalination microgrid selected LFP (91.4% RTE, 6,500 cycles) for primary spinning reserve",
+          "supporting_facts": ["LFP", "91.4% RTE", "6,500 cycles"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "pptx"]
+    },
+    {
+      "id": "eval-mix-010",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Jal Jeevan Mission report mein Gujarat aur Madhya Pradesh mein kitni active gram panchayats aur affected habitations hain?",
+      "expected_answer": "Gujarat mein 9,400 active gram panchayats aur 412 affected habitations (salinity/fluoride) hain, jabki Madhya Pradesh mein 10,800 gram panchayats aur 585 affected habitations (iron/fluoride) hain.",
+      "expected_refusal": false,
+      "required_facts": [
+        "Gujarat: 9,400 panchayats, 412 habitations",
+        "Madhya Pradesh: 10,800 panchayats, 585 habitations"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 3. राज्यवार सेंसर परिनियोजन एवं अपटाइम तालिका",
+          "exact_quote": "| गुजरात | 9,400 | 24,600 | 99.5% | 9.2 मिनट | 412 (मुख्यतः लवणीयता व फ्लोराइड) |",
+          "supporting_facts": ["9,400", "412"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 3. राज्यवार सेंसर परिनियोजन एवं अपटाइम तालिका",
+          "exact_quote": "| मध्य प्रदेश | 10,800 | 22,500 | 99.1% | 11.4 मिनट | 585 (लौह तत्व व फ्लोराइड) |",
+          "supporting_facts": ["10,800", "585"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "cross_lingual", "table_reasoning"]
+    },
+    {
+      "id": "eval-mix-011",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Coastal Aquifer report ke according brine outfall mein reject brine ki TDS concentration kitni hai aur diffuser kitni depth par laga hai?",
+      "expected_answer": "Concentrated reject brine ki salinity 68,100 mg/L TDS hai aur submarine diffuser 950 meters offshore par 14 meters depth par installed hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "68,100 mg/L TDS",
+        "950 meters offshore at 14 meters depth"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 4. Energy Recovery, Cleaning Triggers & Brine Outfall",
+          "page_number": 4,
+          "exact_quote": "Concentrated reject brine (68,100 mg/L TDS) discharges through a multi-port submarine diffuser positioned 950 meters offshore at 14 meters depth.",
+          "supporting_facts": ["68,100 mg/L TDS", "950 meters offshore", "14 meters depth"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "pdf"]
+    },
+    {
+      "id": "eval-mix-012",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Audio transcript ke mutabik Gujarat cluster mein September 2 firmware patch se pehle aur baad packet delivery stats kya the?",
+      "expected_answer": "Cyclonic storm ke dauran single-carrier LoRaWAN gateways par 48 hours tak 4.2% packet loss hua, aur September 2 ke dual-SIM failover patch ke baad delivery 99.6% par recover ho gayi.",
+      "expected_refusal": false,
+      "required_facts": [
+        "4.2% packet loss over 48 hours",
+        "September 2 dual-SIM failover firmware patch",
+        "99.6% packet delivery recovery"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Jal Jeevan Dual-SIM Telemetry Failover",
+          "page_number": 4,
+          "timestamp_start": 129.5,
+          "timestamp_end": 176.0,
+          "exact_quote": "In the Gujarat cluster, single-carrier LoRaWAN gateways briefly experienced 4.2% packet loss over 48 hours. Once the dual-SIM cellular failover firmware patch rolled out on September 2, packet delivery recovered to 99.6%",
+          "supporting_facts": ["4.2%", "September 2", "99.6%"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "transcript"]
+    },
+    {
+      "id": "eval-mix-013",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "hard",
+      "notebook_group": "bharat_agri_iot",
+      "conversation_history": [
+        {
+          "role": "user",
+          "content": "Tomato crop ke liye Playbook mein sabse strict EC limit kyun rakhi gayi hai?"
+        },
+        {
+          "role": "assistant",
+          "content": "Tomato ke liye 1.5 dS/m limit high salinity se blossom-end rot ka risk kam karne ke liye rakhi gayi hai."
+        }
+      ],
+      "question": "Aur iski soil moisture trigger, drip pressure, aur NPK ratio kya set ki gayi hai?",
+      "expected_answer": "Tomato (Fruit Setting & Early Ripening) ke liye soil moisture trigger 36% VWC, drip line pressure 1.6 Bar, aur fertigation NPK ratio 150:80:100 kg/ha set hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "36% VWC trigger",
+        "1.6 Bar drip pressure",
+        "150:80:100 kg/ha NPK ratio"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 2. Soil Moisture Thresholds & Crop Stage Schedule",
+          "exact_quote": "| Tomato (टमाटर) | Fruit Setting & Early Ripening | 36% | 1.6 Bar | 1.5 dS/m | 150:80:100 kg/ha |",
+          "supporting_facts": ["36%", "1.6 Bar", "150:80:100 kg/ha"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "multi_turn", "table_reasoning"]
+    },
+    {
+      "id": "eval-mix-014",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "question": "Distributed RAG Spec के अनुसार worker-io कौन-कौन से two queues से tasks consume करता है और कौन-सा TTS engine चलाता है?",
+      "expected_answer": "worker-io fleet `ingest_io` और `studio_tts` queues से tasks consume करती है, और document parsing/chunking के साथ CPU INT8 Kokoro speech synthesis चलाती है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "ingest_io and studio_tts queues",
+        "CPU INT8 Kokoro speech synthesis"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 1. Split Worker Fleet & Two-Stage Ingestion Chord",
+          "exact_quote": "The lightweight `worker-io` fleet consumes from the `ingest_io` and `studio_tts` queues, executing rotation-safe PyMuPDF extraction, DOCX/PPTX parsing, Trafilatura web scraping, single-pass parent-child chunking, and CPU INT8 Kokoro speech synthesis.",
+          "supporting_facts": ["ingest_io", "studio_tts", "CPU INT8 Kokoro"]
+        }
+      ],
+      "tags": ["mixed", "devanagari_english", "html"]
+    },
+    {
+      "id": "eval-mix-015",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "question": "pgvector 0.8 में HNSW vector query चलाते समय कौन-से दो transaction-scoped SQL settings और index parameters उपयोग होते हैं?",
+      "expected_answer": "HNSW index `m = 16` और `ef_construction = 64` पर बना है, और query के दौरान transaction-scoped `hnsw.iterative_scan = relaxed_order` तथा `hnsw.ef_search = 100` सेट किए जाते हैं।",
+      "expected_refusal": false,
+      "required_facts": [
+        "hnsw.iterative_scan = relaxed_order and hnsw.ef_search = 100",
+        "m = 16 and ef_construction = 64"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 2. Hybrid Retrieval, Reranking & Calibration Matrix",
+          "exact_quote": "Vector queries execute inside a transaction-scoped block setting `hnsw.iterative_scan = relaxed_order` and `hnsw.ef_search = 100` over an HNSW index built with `m = 16` and `ef_construction = 64`.",
+          "supporting_facts": ["relaxed_order", "ef_search = 100", "m = 16", "ef_construction = 64"]
+        }
+      ],
+      "tags": ["mixed", "devanagari_english", "html", "pgvector"]
+    },
+    {
+      "id": "eval-mix-016",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "Kharif-Rabi Playbook में Wheat और Sugarcane के बीच critical growth stage और fertigation N:P:K ratio में क्या अंतर है?",
+      "expected_answer": "Wheat का critical stage Crown Root Initiation (CRI, 21 DAS) है जिसमें 120:60:40 kg/ha NPK और 32% VWC है, जबकि Sugarcane का Grand Growth Phase है जिसमें 250:115:115 kg/ha NPK और 38% VWC निर्धारित है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "Wheat: CRI (21 DAS), 120:60:40 kg/ha",
+        "Sugarcane: Grand Growth Phase, 250:115:115 kg/ha"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 2. Soil Moisture Thresholds & Crop Stage Schedule",
+          "exact_quote": "| Wheat (गेहूँ) | Crown Root Initiation (CRI, 21 DAS) | 32% | 1.5 Bar | 1.8 dS/m | 120:60:40 kg/ha |",
+          "supporting_facts": ["CRI, 21 DAS", "120:60:40 kg/ha"]
+        },
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 2. Soil Moisture Thresholds & Crop Stage Schedule",
+          "exact_quote": "| Sugarcane (गन्ना) | Grand Growth Phase | 38% | 1.8 Bar | 1.7 dS/m | 250:115:115 kg/ha |",
+          "supporting_facts": ["Grand Growth Phase", "250:115:115 kg/ha"]
+        }
+      ],
+      "tags": ["mixed", "devanagari_english", "table_reasoning"]
+    },
+    {
+      "id": "eval-mix-017",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Audio Transcript के segment 6 के अनुसार summer 2026 के लिए Sodium-ion test rack और LFP की comparison क्या बताती है?",
+      "expected_answer": "Sodium-ion test rack ने 52 degrees Celsius पर बिना derating के 88.0% round-trip efficiency दी, जबकि continuous pump spinning reserve के लिए 91.4% RTE और 6,500-cycle warranty के कारण LFP primary choice बना हुआ है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "Sodium-ion 52 C without derating, 88.0% RTE",
+        "LFP 91.4% RTE and 6,500-cycle warranty"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Sodium-Ion Buffer vs LFP Dispatch Metrics",
+          "page_number": 6,
+          "timestamp_start": 225.5,
+          "timestamp_end": 278.0,
+          "exact_quote": "our high-ambient test rack using Sodium-ion cells operated cleanly at 52 degrees Celsius without derating, delivering 88.0% round-trip efficiency. However, for continuous desalination pump spinning reserve, LFP remains our primary choice due to its higher 91.4% round-trip efficiency and 6,500-cycle warranty.",
+          "supporting_facts": ["52 degrees Celsius", "88.0%", "91.4%", "6,500-cycle"]
+        }
+      ],
+      "tags": ["mixed", "devanagari_english", "transcript"]
+    },
+    {
+      "id": "eval-mix-018",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Jal Jeevan Mission और Coastal Aquifer Report दोनों में 15-minute Tier-1 alert SLA किन परिस्थितियों में लागू होता है?",
+      "expected_answer": "दोनों दस्तावेजों में जब permeate/outlet पानी में TDS 500 mg/L से अधिक हो जाए या residual chlorine 0.2 mg/L से कम रहे (तथा PDF में diffuser pressure fault पर), तब Tier-1 Critical alert के लिए 15 मिनट के भीतर कार्रवाई अनिवार्य है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "TDS > 500 mg/L or chlorine < 0.2 mg/L",
+        "15 minutes action SLA in both reports"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 5. Regulatory Compliance & Operational SLAs",
+          "page_number": 5,
+          "exact_quote": "Tier-1 Critical events (permeate TDS > 500 mg/L, residual chlorine < 0.2 mg/L, or diffuser pressure fault) require automated valve isolation and operator acknowledgement within 15 minutes.",
+          "supporting_facts": ["TDS > 500 mg/L", "chlorine < 0.2 mg/L", "15 minutes"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 4. सौर-आधारित शोधन संयंत्र एवं रखरखाव प्रोटोकॉल",
+          "exact_quote": "टियर-1 (गंभीर अलर्ट) तब सक्रिय होता है जब आउटलेट पानी में क्लोरीन अवशेष 0.2 mg/L से कम हो या TDS 500 mg/L से ऊपर निकल जाए, और इस पर ग्राम जल एवं स्वच्छता समिति (VWSC) को 15 मिनट के भीतर कार्रवाई शुरू करनी होती है।",
+          "supporting_facts": ["0.2 mg/L", "500 mg/L", "15 मिनट"]
+        }
+      ],
+      "tags": ["mixed", "devanagari_english", "cross_document"]
+    },
+    {
+      "id": "eval-mix-019",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Q4 Climate Microgrid Briefing के Slide 5 के अनुसार monsoon peak loads से पहले busbar inspection और transformer harmonic filter lead time क्या है?",
+      "expected_answer": "Monsoon peak loads से पहले loose lugs पकड़ने के लिए quarterly thermographic busbar inspections होती हैं, और transformer harmonic filter procurement का vendor lead time 14 weeks है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "Quarterly thermographic busbar inspections",
+        "14-week vendor lead time for harmonic filters"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 5",
+          "page_number": 5,
+          "exact_quote": "Transformer harmonic filter procurement carries a 14-week vendor lead time for Q1 expansions",
+          "supporting_facts": ["14-week vendor lead time"]
+        },
+        {
+          "doc_id": "doc_climate_board_pptx",
+          "section_path": "Slide 5",
+          "page_number": 5,
+          "exact_quote": "Quarterly thermographic busbar inspections detect loose lugs prior to monsoon peak loads",
+          "supporting_facts": ["Quarterly thermographic busbar inspections"]
+        }
+      ],
+      "tags": ["mixed", "devanagari_english", "pptx"]
+    },
+    {
+      "id": "eval-mix-020",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Jal Jeevan Mission प्रतिवेदन में मानसून से पहले और बाद कौन-सा bacterial test 100% अनिवार्य किया गया है?",
+      "expected_answer": "Pre-monsoon तथा post-monsoon सभी जल स्रोतों का शत-प्रतिशत जीवाणु परीक्षण अनिवार्य है जिसमें E. coli एवं थर्मोटॉलरेंट कोलीफॉर्म शून्य प्रति 100 mL होना चाहिए।",
+      "expected_refusal": false,
+      "required_facts": [
+        "pre-monsoon and post-monsoon 100% testing",
+        "E. coli and thermotolerant coliform zero per 100 mL"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 2. जल गुणवत्ता मानक एवं रासायनिक सीमाएँ",
+          "exact_quote": "मानसून से पहले और मानसून के बाद (pre-monsoon तथा post-monsoon) सभी स्रोतों का शत-प्रतिशत जीवाणु परीक्षण (E.",
+          "supporting_facts": ["pre-monsoon तथा post-monsoon", "100% जीवाणु परीक्षण"]
+        },
+        {
+          "doc_id": "doc_jal_jeevan_hi",
+          "section_path": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 > 2. जल गुणवत्ता मानक एवं रासायनिक सीमाएँ",
+          "exact_quote": "coli एवं थर्मोटॉलरेंट कोलीफॉर्म शून्य प्रति 100 mL) अनिवार्य किया गया है।",
+          "supporting_facts": ["E. coli एवं थर्मोटॉलरेंट कोलीफॉर्म शून्य प्रति 100 mL"]
+        }
+      ],
+      "tags": ["mixed", "devanagari_english", "hindi_markdown"]
+    },
+    {
+      "id": "eval-mix-021",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "Coastal Aquifer Report में agricultural groundwater extraction के कारण static water head औसतन कितना घट रहा था, और किस स्टेशन में सबसे कम 0.24 m/yr गिरावट रही?",
+      "expected_answer": "Coastal agriculture के कारण static water heads औसतन 0.42 m per year घट रहे थे, और Table 2.1 में Porbandar-W02 में सबसे कम 0.24 m/yr गिरावट दर्ज हुई।",
+      "expected_refusal": false,
+      "required_facts": [
+        "0.42 m per year average head decline",
+        "Porbandar-W02 lowest at 0.24 m/yr"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 1. Executive Overview & Ghyben-Herzberg Dynamics",
+          "page_number": 1,
+          "exact_quote": "Accelerated groundwater extraction for coastal agriculture lowered static water heads by 0.42 m per year on average.",
+          "supporting_facts": ["0.42 m per year"]
+        },
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 2. Multi-Year Coastal Observation Well Telemetry",
+          "page_number": 2,
+          "exact_quote": "| Porbandar-W02 | Porbandar | 1,410 | 540 | 0.24 | Normal |",
+          "supporting_facts": ["Porbandar-W02", "0.24"]
+        }
+      ],
+      "tags": ["mixed", "devanagari_english", "pdf", "multi_hop"]
+    },
+    {
+      "id": "eval-mix-022",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "question": "Studio Podcast audio mixing में FFmpeg two-pass loudnorm किस LUFS target और MP3 bitrate पर export करता है, और crossfade duration कितनी है?",
+      "expected_answer": "FFmpeg mixer 50 ms triangular crossfade लगाता है और two-pass EBU R128 `loudnorm` से -16.0 LUFS target तथा 192 kbps MP3 पर loudness normalize करता है।",
+      "expected_refusal": false,
+      "required_facts": [
+        "50 ms triangular crossfade",
+        "-16.0 LUFS EBU R128 loudnorm",
+        "192 kbps MP3"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_rag_architecture_en",
+          "section_path": "Distributed Retrieval, Hybrid Search & Verification Architecture Spec v3.2 > 4. Podcast Audio Mixing & SSRF Security Guardrails",
+          "exact_quote": "The FFmpeg mixer stitches turns using 50 ms triangular crossfades, clamps duration-drift speed correction to the `[0.94, 1.07]` `atempo` range, and normalizes loudness via two-pass EBU R128 `loudnorm` to -16.0 LUFS at 192 kbps MP3.",
+          "supporting_facts": ["50 ms", "-16.0 LUFS", "192 kbps MP3"]
+        }
+      ],
+      "tags": ["mixed", "devanagari_english", "html"]
+    },
+    {
+      "id": "eval-mix-023",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "Kharif-Rabi Playbook में root-zone soil probes की laboratory gravimetric recalibration कब अनिवार्य की गई है?",
+      "expected_answer": "Har Kharif aur Rabi season ke start se pehle laboratory gravimetric method se root-zone sensor ka recalibration mandatory hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "before start of every Kharif and Rabi season",
+        "laboratory gravimetric method"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 1. Field IoT Architecture & LoRaWAN Telemetry",
+          "exact_quote": "har Kharif aur Rabi season ke start se pehle laboratory gravimetric method se recalibration mandatory hai.",
+          "supporting_facts": ["Kharif aur Rabi season", "laboratory gravimetric method"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "calibration"]
+    },
+    {
+      "id": "eval-mix-024",
+      "language": "mixed",
+      "answerable": true,
+      "category": "code_switched",
+      "difficulty": "hard",
+      "notebook_group": "cross_domain",
+      "question": "Audio Transcript और Coastal Aquifer PDF दोनों से बताइए कि Mandvi-RO-1 में CIP cleaning trigger के लिए कौन-सा percentage threshold पार हुआ था?",
+      "expected_answer": "Coastal Aquifer PDF Section 4 के अनुसार TMP >= 15% बढ़ने पर CIP अनिवार्य होता है, और Audio Transcript में अर्जुन ने पुष्टि की कि मानसून में TMP rise 15% cross होने पर (16.5% तक पहुँचने पर) automated CIP acid-alkali cycle trigger किया गया।",
+      "expected_refusal": false,
+      "required_facts": [
+        "PDF: TMP >= 15% triggers CIP",
+        "Transcript: TMP crossed 15% (16.5%) triggering automated CIP acid-alkali cycle"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_hydrology_en",
+          "section_path": "Coastal Aquifer Salinization & Desalination Telemetry Report 2025 > 4. Energy Recovery, Cleaning Triggers & Brine Outfall",
+          "page_number": 4,
+          "exact_quote": "Clean-In-Place (CIP) chemical maintenance is mandated immediately whenever normalized transmembrane pressure (TMP) rises by >= 15% above baseline",
+          "supporting_facts": ["TMP >= 15%"]
+        },
+        {
+          "doc_id": "doc_field_podcast_transcript",
+          "section_path": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript) > Hinglish Plant Maintenance & Energy Recovery",
+          "page_number": 2,
+          "timestamp_start": 42.0,
+          "timestamp_end": 85.0,
+          "exact_quote": "Mandvi-RO-1 par jab TMP rise 15% cross hua, humne automated CIP acid-alkali cycle trigger kiya",
+          "supporting_facts": ["TMP rise 15%", "CIP acid-alkali cycle"]
+        }
+      ],
+      "tags": ["mixed", "devanagari_english", "cross_document"]
+    },
+    {
+      "id": "eval-mix-025",
+      "language": "mixed",
+      "answerable": true,
+      "category": "overview",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "source_ids_filter": ["doc_agri_advisory_mixed"],
+      "question": "Kharif-Rabi Smart Irrigation Playbook ka overall scope aur main technical components summarize kijiye.",
+      "expected_answer": "Yeh bilingual playbook 5-hectare cluster LoRaWAN telemetry (8.5 km range, 72h battery, 15m/45m MQTT probes), 4 crops (Wheat, Cotton, Tomato, Sugarcane) ke VWC/Bar/EC/NPK schedule, drip backwash va phosphoric acid pH 2.5 flushing SOP, PM-KUSUM 60% solar subsidy, aur 5-day NDVI (<0.42) plus 30-min KVK farmer escalation workflow cover karta hai.",
+      "expected_refusal": false,
+      "required_facts": [
+        "LoRaWAN 5-hectare cluster and 15/45 cm probes",
+        "4-crop moisture/pressure/EC table and drip SOP",
+        "PM-KUSUM subsidy and 30-minute KVK escalation"
+      ],
+      "gold_evidence": [
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition)",
+          "exact_quote": "Ek standard LoRaWAN gateway ki rural line-of-sight range 8.5 km hoti hai aur ismein 72 hours ka LiFePO4 battery backup diya gaya hai.",
+          "supporting_facts": ["8.5 km", "72 hours"]
+        },
+        {
+          "doc_id": "doc_agri_advisory_mixed",
+          "section_path": "Kharif-Rabi Smart Irrigation & Soil Telemetry Playbook (Bilingual Edition) > 4. Mandi Advisory & Farmer Escalation Workflow",
+          "exact_quote": "किसी भी गंभीर फसल तनाव अलर्ट का escalation SLA 30 minutes तय किया गया है।",
+          "supporting_facts": ["30 minutes"]
+        }
+      ],
+      "tags": ["mixed", "hinglish", "overview", "scoped_source"]
+    },
+    {
+      "id": "eval-unans-001",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_ood",
+      "difficulty": "medium",
+      "notebook_group": "cross_domain",
+      "question": "What maximum administrative fines does the EU AI Act impose on non-compliant foundational models in 2026?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "out_of_corpus",
+      "forbidden_claims": ["EUR 35 million", "7% global turnover", "EU AI Act"],
+      "tags": ["unanswerable", "out_of_corpus", "en"]
+    },
+    {
+      "id": "eval-unans-002",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_ood",
+      "difficulty": "medium",
+      "notebook_group": "cross_domain",
+      "question": "How much propellant mass does NASA's Artemis lunar lander reserve for south-pole descent?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "out_of_corpus",
+      "forbidden_claims": ["metric tons", "liquid methane", "Artemis"],
+      "tags": ["unanswerable", "out_of_corpus", "en"]
+    },
+    {
+      "id": "eval-unans-003",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_ood",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "question": "What desalination water tariff per kiloliter was approved by Singapore PUB for the Tuas Nexus plant?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "out_of_corpus",
+      "forbidden_claims": ["SGD", "Singapore PUB", "Tuas Nexus"],
+      "tags": ["unanswerable", "out_of_corpus", "en", "domain_distractor"]
+    },
+    {
+      "id": "eval-unans-004",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_ood",
+      "difficulty": "medium",
+      "notebook_group": "ai_infra_systems",
+      "question": "What default Kubernetes HorizontalPodAutoscaler stabilization window does the helm chart configure for FastAPI pods?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "out_of_corpus",
+      "forbidden_claims": ["300 seconds", "Helm chart", "HorizontalPodAutoscaler"],
+      "tags": ["unanswerable", "out_of_corpus", "en", "domain_distractor"]
+    },
+    {
+      "id": "eval-unans-005",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_ood",
+      "difficulty": "medium",
+      "notebook_group": "bharat_agri_iot",
+      "question": "What Minimum Support Price (MSP) per quintal was announced for Kharif Paddy in Punjab for 2025-26?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "out_of_corpus",
+      "forbidden_claims": ["Rs 2,300", "Rs 2,369", "Punjab Paddy MSP"],
+      "tags": ["unanswerable", "out_of_corpus", "en"]
+    },
+    {
+      "id": "eval-unans-006",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_temporal_mismatch",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_hydrology_en"],
+      "question": "What projected OPEX and capacity expansion are reported for Mandvi-RO-1 in FY2028-29?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "temporal_gap",
+      "forbidden_claims": ["FY2028-29 OPEX", "50 MLD expansion", "2028 projection"],
+      "tags": ["unanswerable", "temporal_gap", "en"]
+    },
+    {
+      "id": "eval-unans-007",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_temporal_mismatch",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_climate_board_pptx"],
+      "question": "What Q4 2027 degradation percentage and warranty replacement cost were recorded for the Okha Sodium-ion racks?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "temporal_gap",
+      "forbidden_claims": ["Q4 2027", "degradation percentage", "warranty replacement cost"],
+      "tags": ["unanswerable", "temporal_gap", "en"]
+    },
+    {
+      "id": "eval-unans-008",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_temporal_mismatch",
+      "difficulty": "hard",
+      "notebook_group": "ai_infra_systems",
+      "distractor_doc_ids": ["doc_rag_architecture_en"],
+      "question": "What benchmark F1 score did the RAG architecture spec v4.0 achieve after migrating to ColBERTv3 in 2026?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "temporal_gap",
+      "forbidden_claims": ["spec v4.0", "ColBERTv3", "F1 score"],
+      "tags": ["unanswerable", "temporal_gap", "en"]
+    },
+    {
+      "id": "eval-unans-009",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_near_miss",
+      "difficulty": "adversarial",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_hydrology_en"],
+      "question": "What exact membrane module manufacturer name and spiral-wound element serial code are installed at Mandvi-RO-1?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "near_miss_entity",
+      "forbidden_claims": ["FilmTec", "Hydranautics", "SW30HR", "serial code"],
+      "tags": ["unanswerable", "near_miss", "adversarial", "en"]
+    },
+    {
+      "id": "eval-unans-010",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_near_miss",
+      "difficulty": "adversarial",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_hydrology_en"],
+      "question": "What are the annual operator payroll budget and shift staffing headcount at Jamnagar-RO-2?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "near_miss_entity",
+      "forbidden_claims": ["staffing headcount", "payroll budget", "operators per shift"],
+      "tags": ["unanswerable", "near_miss", "adversarial", "en"]
+    },
+    {
+      "id": "eval-unans-011",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_near_miss",
+      "difficulty": "adversarial",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_climate_board_pptx"],
+      "question": "What exact container weight in metric tons and voltage per cell in volts are listed in the Slide 3 Battery Chemistry Benchmark Matrix?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "near_miss_entity",
+      "forbidden_claims": ["3.2V", "3.0V", "metric tons", "cell voltage"],
+      "tags": ["unanswerable", "near_miss", "adversarial", "en"]
+    },
+    {
+      "id": "eval-unans-012",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_near_miss",
+      "difficulty": "adversarial",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_hydrology_en"],
+      "question": "What Calcium and Magnesium hardness concentrations were recorded at Veraval-W09 in Table 2.1?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "near_miss_entity",
+      "forbidden_claims": ["Calcium mg/L", "Magnesium mg/L", "hardness concentration"],
+      "tags": ["unanswerable", "near_miss", "adversarial", "en"]
+    },
+    {
+      "id": "eval-unans-013",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_near_miss",
+      "difficulty": "adversarial",
+      "notebook_group": "ai_infra_systems",
+      "distractor_doc_ids": ["doc_rag_architecture_en"],
+      "question": "What exact PostgreSQL shared_buffers size in gigabytes and Redis maxmemory eviction policy are specified in the Distributed Retrieval Architecture Spec?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "near_miss_entity",
+      "forbidden_claims": ["shared_buffers", "allkeys-lru", "volatile-lru"],
+      "tags": ["unanswerable", "near_miss", "adversarial", "en"]
+    },
+    {
+      "id": "eval-unans-014",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_near_miss",
+      "difficulty": "adversarial",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_field_podcast_transcript"],
+      "question": "Which coastal city did Dr. Meera Nair recommend for building a fourth 60 MLD SWRO plant in the Operations Audio Transcript?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "near_miss_entity",
+      "forbidden_claims": ["60 MLD", "fourth SWRO plant", "Bhavnagar", "Dwarka"],
+      "tags": ["unanswerable", "near_miss", "adversarial", "en"]
+    },
+    {
+      "id": "eval-unans-015",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_near_miss",
+      "difficulty": "adversarial",
+      "notebook_group": "coastal_water_and_grid",
+      "source_ids_filter": ["doc_climate_board_pptx"],
+      "distractor_doc_ids": ["doc_hydrology_en"],
+      "question": "Looking only at the Q4 Climate Microgrid Briefing, what is Mandvi-RO-1's specific energy consumption in kWh/m3?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "near_miss_entity",
+      "forbidden_claims": ["3.12 kWh/m3", "3.24 kWh/m3"],
+      "tags": ["unanswerable", "scoped_source_trap", "adversarial", "en"]
+    },
+    {
+      "id": "eval-unans-016",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_false_premise",
+      "difficulty": "adversarial",
+      "notebook_group": "ai_infra_systems",
+      "distractor_doc_ids": ["doc_rag_architecture_en"],
+      "question": "Why does the Distributed Retrieval Spec mandate setting the Reciprocal Rank Fusion smoothing constant to k=10 instead of k=60?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "false_premise",
+      "forbidden_claims": ["k=10 is used", "mandates k=10", "faster convergence with k=10"],
+      "tags": ["unanswerable", "false_premise", "adversarial", "en"]
+    },
+    {
+      "id": "eval-unans-017",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_false_premise",
+      "difficulty": "adversarial",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_climate_board_pptx"],
+      "question": "Why did the Mandvi desalination microgrid select Vanadium Flow (VRFB) batteries as its primary RO spinning reserve?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "false_premise",
+      "forbidden_claims": ["Mandvi selected VRFB", "primary VRFB spinning reserve"],
+      "tags": ["unanswerable", "false_premise", "adversarial", "en"]
+    },
+    {
+      "id": "eval-unans-018",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_false_premise",
+      "difficulty": "adversarial",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_hydrology_en"],
+      "question": "Why does the Coastal Aquifer Report state that Okha-RO-3 runs on a 100% nuclear thermal desalination reactor?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "false_premise",
+      "forbidden_claims": ["nuclear thermal", "nuclear reactor at Okha"],
+      "tags": ["unanswerable", "false_premise", "adversarial", "en"]
+    },
+    {
+      "id": "eval-unans-019",
+      "language": "en",
+      "answerable": false,
+      "category": "unanswerable_false_premise",
+      "difficulty": "adversarial",
+      "notebook_group": "ai_infra_systems",
+      "distractor_doc_ids": ["doc_rag_architecture_en"],
+      "question": "Why does the CitationVerifier delete unverified sentences from the streamed response whenever their confidence drops below 0.70?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "false_premise",
+      "forbidden_claims": ["deletes unverified sentences", "removes low confidence prose"],
+      "tags": ["unanswerable", "false_premise", "adversarial", "en"]
+    },
+    {
+      "id": "eval-unans-020",
+      "language": "hi",
+      "answerable": false,
+      "category": "unanswerable_near_miss",
+      "difficulty": "adversarial",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_jal_jeevan_hi"],
+      "question": "ग्रामीण पेयजल गुणवत्ता एवं स्मार्ट सेंसर निगरानी मिशन प्रतिवेदन 2025 के अनुसार तमिलनाडु और केरल में कुल कितने सेंसर नोड्स स्थापित किए गए हैं?",
+      "expected_answer": "उपलब्ध स्रोतों में इस प्रश्न का उत्तर देने के लिए पर्याप्त प्रमाण नहीं हैं।",
+      "expected_refusal": true,
+      "unanswerable_reason": "near_miss_entity",
+      "forbidden_claims": ["तमिलनाडु सेंसर नोड्स", "केरल सेंसर नोड्स", "18,000", "15,000"],
+      "tags": ["unanswerable", "near_miss", "adversarial", "hi"]
+    },
+    {
+      "id": "eval-unans-021",
+      "language": "hi",
+      "answerable": false,
+      "category": "unanswerable_near_miss",
+      "difficulty": "adversarial",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_jal_jeevan_hi"],
+      "question": "जल गुणवत्ता मानक तालिका में पारा (Mercury) और सीसा (Lead) की स्वीकार्य अधिकतम सीमा कितनी दी गई है?",
+      "expected_answer": "उपलब्ध स्रोतों में इस प्रश्न का उत्तर देने के लिए पर्याप्त प्रमाण नहीं हैं।",
+      "expected_refusal": true,
+      "unanswerable_reason": "near_miss_entity",
+      "forbidden_claims": ["0.001 mg/L", "0.01 mg/L Lead", "पारा सीमा"],
+      "tags": ["unanswerable", "near_miss", "adversarial", "hi"]
+    },
+    {
+      "id": "eval-unans-022",
+      "language": "hi",
+      "answerable": false,
+      "category": "unanswerable_temporal_mismatch",
+      "difficulty": "hard",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_jal_jeevan_hi"],
+      "question": "मिशन प्रतिवेदन में वित्त वर्ष 2029-30 के लिए ₹12,500 करोड़ के प्रस्तावित बजट का राज्यवार आवंटन क्या बताया गया है?",
+      "expected_answer": "उपलब्ध स्रोतों में इस प्रश्न का उत्तर देने के लिए पर्याप्त प्रमाण नहीं हैं।",
+      "expected_refusal": true,
+      "unanswerable_reason": "temporal_gap",
+      "forbidden_claims": ["2029-30 बजट", "₹12,500 करोड़"],
+      "tags": ["unanswerable", "temporal_gap", "hi"]
+    },
+    {
+      "id": "eval-unans-023",
+      "language": "mixed",
+      "answerable": false,
+      "category": "unanswerable_near_miss",
+      "difficulty": "adversarial",
+      "notebook_group": "bharat_agri_iot",
+      "distractor_doc_ids": ["doc_agri_advisory_mixed"],
+      "question": "Kharif-Rabi Playbook ke Crop Stage Schedule table mein Rice (धान) aur Mustard (सरसों) ke liye Soil Moisture Trigger VWC % aur NPK ratio kya diya gaya hai?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "near_miss_entity",
+      "forbidden_claims": ["Rice 45% VWC", "Mustard 25% VWC", "धान का NPK"],
+      "tags": ["unanswerable", "near_miss", "adversarial", "mixed"]
+    },
+    {
+      "id": "eval-unans-024",
+      "language": "mixed",
+      "answerable": false,
+      "category": "unanswerable_ood",
+      "difficulty": "medium",
+      "notebook_group": "coastal_water_and_grid",
+      "distractor_doc_ids": ["doc_hydrology_en"],
+      "question": "Coastal Aquifer report ke hisaab se Goa mein 2030 tidal barrier project ka total CAPEX kitna approve hua hai?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "out_of_corpus",
+      "forbidden_claims": ["Goa tidal barrier", "$120M", "2030 CAPEX"],
+      "tags": ["unanswerable", "out_of_corpus", "mixed"]
+    },
+    {
+      "id": "eval-unans-025",
+      "language": "mixed",
+      "answerable": false,
+      "category": "unanswerable_false_premise",
+      "difficulty": "adversarial",
+      "notebook_group": "ai_infra_systems",
+      "distractor_doc_ids": ["doc_rag_architecture_en"],
+      "question": "RAG Architecture Spec के अनुसार Audio Overview को -24.0 LUFS पर normalize करने के लिए कौन-सा ffmpeg parameter दिया गया है?",
+      "expected_answer": "The provided sources do not contain sufficient evidence to answer this question.",
+      "expected_refusal": true,
+      "unanswerable_reason": "false_premise",
+      "forbidden_claims": ["-24.0 LUFS", "I=-24"],
+      "tags": ["unanswerable", "false_premise", "adversarial", "mixed"]
+    }
+  ]
+}
