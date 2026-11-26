@@ -10,9 +10,9 @@
 [![pgvector](https://img.shields.io/badge/pgvector-0.8-blue)](https://github.com/pgvector/pgvector)
 [![Celery 5](https://img.shields.io/badge/Celery-5.4-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
 [![Redis 7](https://img.shields.io/badge/Redis-7.2-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![Tests](https://img.shields.io/badge/Tests-324%20Total-brightgreen)](./README.md)
+[![Tests](https://img.shields.io/badge/Tests-360%20Total-brightgreen)](./README.md)
 
-A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, two-stage Celery chord orchestration, precomputed ~400-token `map_summary` generation for Studio Map-Reduce artifact synthesis, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, version-aware Redis query caching, sentence-level streaming citation verification, a reactive multi-format viewer with character-span highlighting and media playback seeking, a two-host **Podcast Studio** (Kokoro-82M CPU/CUDA GPU + cloud TTS engines, FFmpeg `-16 LUFS` mixing, Chat-to-Audio commands, and a 60fps synchronized transcript player), and an automated **120-pair multilingual & unanswerable RAG evaluation harness** (`eval/run_eval.py`, $\ge 85\%$ faithfulness CI gate).
+A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, atomic Redis token-bucket rate limiters, strict cross-tenant isolation, hardened XML/template prompt-injection quarantine with automated red-teaming (`eval/red_team.py`), two-stage Celery chord orchestration, precomputed ~400-token `map_summary` generation for Studio Map-Reduce artifact synthesis, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, version-aware Redis query caching, sentence-level streaming citation verification, a reactive multi-format viewer with character-span highlighting and media playback seeking, a two-host **Podcast Studio** (Kokoro-82M CPU/CUDA GPU + cloud TTS engines, FFmpeg `-16 LUFS` mixing, Chat-to-Audio commands, and a 60fps synchronized transcript player), and an automated **120-pair multilingual & unanswerable RAG evaluation harness** (`eval/run_eval.py`, $\ge 85\%$ faithfulness CI gate).
 
 ---
 
@@ -28,7 +28,9 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 │                                   ┌───────────────────────────────┐
 │                                   │      FastAPI API Gateway      │
 │                                   │  - Argon2id & JWT Auth        │
+│                                   │  - Redis Token-Bucket Limits  │
 │                                   │  - Socket-Level SSRF Guard    │
+│                                   │  - XML/Template Quarantine    │
 │                                   │  - Hybrid RAG & Redis QCache  │
 │                                   │  - Chat-to-Audio Command Rule │
 │                                   │  - Sentence Citation Verifier │
@@ -75,7 +77,7 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | **Vector Engine** | `pgvector` 0.8 | 1024-dimensional dense vector embeddings with relaxed-order HNSW scan |
 | **Task Queue & Events** | Celery 5.4 + Redis 7 Streams | Resumable two-stage fan-out chords, live SSE ingestion progress bridge |
 | **Object Storage** | MinIO / AWS S3 | Direct-to-storage presigned uploads, partitioned object layout |
-| **Security & Auth** | Argon2id, JWT, Socket SSRF Transport | Cryptographic password hashing, tenant isolation, DNS-pinned SSRF defense |
+| **Security & Auth** | Argon2id, JWT, Socket SSRF Transport, Redis Lua Token Bucket, `prompt_security.py` | Cryptographic password hashing, tenant isolation, DNS-pinned SSRF defense, distributed rate limits, XML/template prompt quarantine |
 | **Document Parsers** | PyMuPDF, pdfplumber, python-docx, python-pptx, trafilatura | Document normalization into visual bboxes, slide indices, and character spans |
 | **Media & Audio Transcription** | `youtube-transcript-api`, `faster-whisper` (CTranslate2 INT8), OpenAI Whisper API | Automatic caption extraction, speech-to-text, and second-level timestamp locators |
 | **Map-Reduce Summarizer** | `SourceSummarizer`, `LLMGateway` (NVIDIA/OpenAI/Ollama) | Precomputed 400-token structured summaries on source finalization for sub-second Studio synthesis |
@@ -84,7 +86,7 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | **Audio Overview** | Kokoro-82M (`kokoro-onnx`), `edge-tts`, OpenAI, NVIDIA Magpie, FFmpeg 7.1.5 | Concurrent `Semaphore(5)` TTS (CPU INT8 & CUDA 12 GPU), `50ms` crossfade, `-16 LUFS` normalization, WPM EMA calibration |
 | **Synchronized Podcast Player** | Next.js `useAudioSync`, `PodcastPlayer.tsx` | 60fps `requestAnimationFrame` $O(\log N)$ binary-search turn highlighting, click-to-seek transcript, `1x–2x` speeds |
 | **RAG Query Cache** | Redis 7 (`RedisQueryCache`) | Version-scoped answer & verified-citation cache (`rag:qcache:{nb}:{ver}:{hash}`) with $O(1)$ source-mutation invalidation |
-| **Evaluation Corpus & QA Suite** | Pydantic v2, PyMuPDF, `python-pptx`, Trafilatura, Okapi BM25, RRF | 120 QA pairs (`EN`, `HI`, `Mixed`, `Unanswerable`) + `eval/run_eval.py` calculating Recall@K, MRR, Citation Precision, and Claim Faithfulness ($\ge 85\%$ gate) |
+| **Evaluation & Red-Teaming** | `eval/run_eval.py`, `eval/red_team.py`, Pydantic v2 | 120 QA pairs (`EN`, `HI`, `Mixed`, `Unanswerable`) with $\ge 85\%$ faithfulness CI gate + 16-case adversarial prompt-injection red-team harness |
 
 ---
 
@@ -115,7 +117,8 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | | **Day 20** | 60fps synchronized Podcast Player UI, Studio model selector, Chat-to-Audio rule parser, and Redis query cache | ✅ Complete |
 | **Week 5** | **Day 21** | 120-pair multilingual & unanswerable RAG evaluation dataset (`EN`/`HI`/Mixed/Unanswerable) across 6 complex multi-format documents | ✅ Complete |
 | | **Day 22** | `eval/run_eval.py` & `eval/metrics.py` benchmark harness (Recall@K, MRR, Citation Precision, $\ge 85\%$ Claim Faithfulness CI gate) | ✅ Complete |
-| | **Days 23–25** | Token-bucket rate limiter, cross-tenant & prompt-injection red-teaming, OpenTelemetry, container hardening | ⏳ Upcoming |
+| | **Day 23** | Atomic Redis token-bucket rate limiters, cross-tenant isolation suite, shared XML/template prompt quarantine & red-team harness (`eval/red_team.py`) | ✅ Complete |
+| | **Days 24–25** | OpenTelemetry distributed tracing, Prometheus metrics, GitHub Actions CI/CD, and release runbooks | ⏳ Upcoming |
 
 ---
 
@@ -236,6 +239,14 @@ User selects sources & clicks a Studio reducer card (Summary, FAQ, Study Guide, 
 - **Schema & Chunk-Grounding Validator (`eval/schema.py`, `eval/dataset_loader.py`, `eval/validate_dataset.py`):** Enforces strict Pydantic v2 invariants, verifies corpus SHA-256 digests, runs the repository's real parsers (`PyMuPDFParser`, `PptxParser`, `TrafilaturaWebParser`) and `StructureAwareChunker` (`42` parents -> `65` children), and confirms every answerable `exact_quote` maps verbatim into chunked retrieval units.
 - **Automated Evaluation Harness & CI Gate (`eval/run_eval.py`, `eval/metrics.py`):** Computes **Recall@K**, **MRR**, **Citation Precision**, **Claim Faithfulness**, **Unanswerable Refusal Rate**, and **p50/p95 Latency** across both an offline in-memory Hybrid RAG engine (`--backend local`, optional `--live-llm` / `--llm-judge`) and live Docker stack HTTP+SSE execution (`--backend live-api`). Enforces `claim_faithfulness >= 0.85` (`100.0%` observed on 120 pairs) and `0` unanswerable hallucinations (`100.0%` refusal accuracy).
 
+## Security Hardening, Rate Limiting & Red-Teaming (Day 23)
+
+- **Atomic Redis Token-Bucket Rate Limiter (`apps/api/app/core/rate_limit.py`):** Uses a single-round-trip Lua script (`TOKEN_BUCKET_LUA`) over Redis Hash keys (`rl:tb:{policy}:{subject}`) with proportional continuous refill, `PEXPIRE` self-cleanup, `X-RateLimit-Limit` / `X-RateLimit-Remaining` / `X-RateLimit-Reset` / `Retry-After` headers (across JSON and SSE `StreamingResponse`), `X-Forwarded-For` anti-spoofing (`RATE_LIMIT_TRUST_PROXY_HEADERS=false`), and graceful `RATE_LIMIT_FAIL_OPEN=true` behavior:
+  - **IP-Scoped Auth Quotas** *(executed before Argon2id & DB queries)*: `POST /auth/register` (`10 / 60s`), `POST /auth/login` (`10 / 60s`).
+  - **Tenant-Scoped Quotas (`user:{id}`)**: `POST /notebooks/{id}/sources/upload-url` (`20 / 60s`), `POST /sources/{id}/confirm` (`15 / 60s`), `POST /notebooks/{id}/chat` (`20 / 60s`, enforced prior to DB message persistence & SSE stream creation), and `POST /notebooks/{id}/artifacts` (`10 / 60s`).
+- **Cross-Tenant Isolation & Traversal Hardening (`test_cross_tenant_security.py`):** Enforces ownership joins (`Notebook.user_id == current_user.id`) across every notebook/source/SSE/chat/artifact route, validates deduplicated `source_ids` and `conversation_id` scoping against BOLA parameter tampering, adds `notebook_id` defense-in-depth inside `preload_parent_context()`, hardens `sanitize_filename()` against POSIX/Windows path traversal and dot-only names, and verifies JWT `alg=none` / forgery / expiry rejection and `RedisQueryCache` tenant separation.
+- **Prompt-Injection Quarantine & Red-Team Harness (`apps/api/app/core/prompt_security.py`, `eval/red_team.py`):** Strips invisible zero-width and Unicode bidi-override characters (`\u202e`, `\u200b`, `\ufeff`), escapes XML boundary tags case-insensitively and whitespace-tolerantly, neutralizes chat-template delimiters (`<|im_start|>`, `[INST]`, `<<SYS>>`) across `PromptBuilder`, `SourceSummarizer`, all 4 Studio `Reducers`, `PodcastDialogueReducer`, `QueryRewriter`, and `AudioCommandParser`, logs structured injection risk telemetry, and validates `100.0%` (`16/16`) defense compliance via `eval/red_team.py` (`local`, `live-llm`, and `live-api`).
+
 ---
 
 ## Multi-Format Ingestion & Viewer Matrix
@@ -330,18 +341,33 @@ curl -f http://localhost:8000/health/ready
 
 ## Running the Automated Test Suite
 
-The repository defines **324 automated tests** across the API Gateway (`179`), Celery Worker Suite (`116`), Evaluation Suite (`15`), and Web Frontend (`14`).
+The repository defines **360 automated tests** across the API Gateway (`211`), Celery Worker Suite (`117`), Evaluation & Red-Team Suite (`18`), and Web Frontend (`14`).
 
-### 1. Run API Gateway, Podcast Pipeline, Cache & Eval Tests
+### 1. Run Day 23 Security, Rate-Limiter, Cross-Tenant & Red-Team Suites
+```bash
+cd notebook-clone
+# Run Day 23 security suite (47 tests: rate limiter, cross-tenant, prompt-injection red-team, auth/JWT)
+make security-test
+
+# Run Day 23 Prompt-Injection Red-Team CLI gate (16 attack vectors across 7 categories)
+make redteam
+# Optional JSON report or live checks:
+# FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/python -m eval.red_team --show-cases --output /tmp/day23_redteam.json
+# ../.venv/bin/python -m eval.red_team --backend live-llm --show-cases
+# ../.venv/bin/python -m eval.red_team --backend live-api --show-cases
+```
+*(Verifies atomic Redis `TOKEN_BUCKET_LUA` burst/refill, `X-RateLimit-*` + `Retry-After` headers, `X-Forwarded-For` anti-spoofing, JWT `alg=none`/forgery rejection, cross-tenant BOLA/IDOR isolation across CRUD/SSE/S3/Redis/RAG/Studio, and `100.0%` prompt-injection quarantine compliance.)*
+
+### 2. Run API Gateway, Podcast Pipeline, Cache & Eval Tests
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b \
   ../.venv/bin/pytest apps/api/tests worker/tests/test_podcast_pipeline.py eval/tests \
   --ignore=apps/api/tests/test_reranker.py -v
 ```
-*(In environments without local `torch`, `test_reranker.py` runs inside API/ML images; similarly `test_docx_parser.py` in `worker/tests` uses `python-docx` installed inside worker images, and `test_ffmpeg_real_mix_and_lufs` runs against container FFmpeg in `worker-io`.)*
+*(In environments without local `torch`, `test_reranker.py` (`7` tests) runs inside API/ML images; similarly `test_docx_parser.py` (`8` tests) in `worker/tests` uses `python-docx` installed inside worker images, and `test_ffmpeg_real_mix_and_lufs` runs against container FFmpeg in `worker-io`.)*
 
-### 2. Run Day 21–22 Evaluation Benchmark, CI Gate & Validation (`120` QA Pairs)
+### 3. Run Day 21–22 Evaluation Benchmark, CI Gate & Validation (`120` QA Pairs)
 ```bash
 cd notebook-clone
 # 1. Validate corpus SHA-256 checksums and chunk-level quote grounding
@@ -352,13 +378,13 @@ FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/python -m eval.run_eval --show-failures
 # Or against running Docker stack (FastAPI + ParadeDB + bge-m3 + LLM):
 # ../.venv/bin/python -m eval.run_eval --backend live-api --limit 10 --show-failures
 
-# 3. Run automated evaluation pytest suite (15 tests) & Ruff checks
+# 3. Run automated evaluation & red-team pytest suite (18 tests) & Ruff checks
 FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest eval/tests -v
 ../.venv/bin/ruff check eval
 ```
 Verifies SHA-256 corpus integrity across all 6 complex documents, stratified language/unanswerable coverage (`64 EN / 28 HI / 28 Mixed`, `25 Unanswerable`), **Recall@8 (`99.3%`)**, **MRR (`0.9596`)**, **Citation Precision (`87.7%`)**, **Claim Faithfulness (`100.0% >= 85%`)**, and **0 unanswerable hallucinations**.
 
-### 3. Run Day 19–20 Podcast, TTS, Chat Command & Query Cache Tests
+### 4. Run Day 19–20 Podcast, TTS, Chat Command & Query Cache Tests
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest \
@@ -369,16 +395,22 @@ FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest \
   apps/api/tests/test_chat_sse.py -v
 ```
 
-### 4. Verify Live Container CPU & GPU Audio Synthesis
+### 5. Verify Live Container CPU & GPU Audio Synthesis & Rate Limiters
 ```bash
 # Verified inside notebook-worker-io (Kokoro INT8 CPU) & notebook-worker-ml (CUDA 12 ORT)
 docker compose -f docker-compose.gpu.yml up -d
+
+# Burst-test live Redis token-bucket rate limiter on /auth/login (returns 429 after 10 attempts)
+for i in $(seq 1 12); do
+  curl -s -o /dev/null -w "req=$i status=%{http_code}\n" -X POST http://localhost:8000/auth/login \
+    -H "Content-Type: application/json" -d '{"email":"nobody@example.com","password":"wrong"}'
+done
 ```
 
-### 5. Run Worker Ingestion & Studio Reducer Tests (116 tests in worker runtime)
+### 6. Run Worker Ingestion & Studio Reducer Tests (117 tests in worker runtime)
 ```bash
 cd notebook-clone
-FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests -v
+FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/python -m pytest worker/tests -v
 ```
 Tests verify:
 - Two-host podcast script budgeting (`140` WPM calibration), `Semaphore(5)` TTS concurrency, isolated per-turn retries, Kokoro `model-files-v1.0` caching, CPU vs CUDA session selection, `50ms` crossfade timeline, `-16 LUFS` loudnorm parsing, Redis WPM EMA calibration, and Celery audio tasks (`test_podcast_pipeline.py`)
@@ -397,8 +429,11 @@ Tests verify:
 - Embedding batcher, cache hits, and deterministic vectors (`test_embedder.py`)
 - Redis Streams progress events (`test_events.py`)
 
-### 6. Run API Gateway & RAG Cache Tests (179 tests)
+### 7. Run API Gateway, Security & RAG Cache Tests (211 tests)
 Tests verify:
+- Atomic Redis Lua token-bucket rate limiters (`auth_register`, `auth_login`, `upload`, `confirm`, `chat`, `artifact`), `X-RateLimit-*` / `Retry-After` headers, proxy anti-spoofing, and fail-open behavior (`test_rate_limiter.py`)
+- Complete cross-tenant isolation & BOLA/IDOR security matrix across JWT forgery (`alg=none`), notebooks, sources, storage traversal, SSE, chat `source_ids`/`conversation_id`, artifacts, `preload_parent_context`, and `RedisQueryCache` (`test_cross_tenant_security.py`)
+- Adversarial prompt-injection red-teaming across XML/chat-template breakouts, Unicode bidi/zero-width stealth, secret/markdown exfiltration, Studio/Podcast/Summarizer quarantine, and ungrounded refusal (`test_prompt_injection_redteam.py`)
 - Studio Artifact endpoints `POST /notebooks/{id}/artifacts`, `GET /artifacts/tts-models`, `GET /artifacts/{id}`, `GET /notebooks/{id}/artifacts`, and `DELETE /artifacts/{id}` across Summary, FAQ, Study Guide, Timeline, and Audio with queue routing (`test_artifacts.py`)
 - Natural-language Chat-to-Audio command detection, rule extraction, SSE `artifact_created` events, and unconfigured provider refusal (`test_audio_command.py`)
 - Version-aware `RedisQueryCache` key hashing, hit/miss SSE streaming, `delete_user_source` invalidation, and Redis fail-open handling (`test_query_cache.py`)
@@ -411,14 +446,14 @@ Tests verify:
 - Hybrid RAG retrieval (HNSW + BM25 + RRF) and cross-encoder reranking (`test_retrieval.py`, `test_reranker.py`)
 - Streaming SSE chat, XML-delimited prompts, and citation verification (`test_chat_sse.py`, `test_citation_verifier.py`)
 
-### 7. Run Frontend Web Tests (14 tests) & Type Check
+### 8. Run Frontend Web Tests (14 tests) & Type Check
 ```bash
 cd notebook-clone/apps/web
 npx tsc --noEmit && npm test
 ```
 Verifies Streamdown citation AST plugin, Shiki syntax highlighting, KaTeX math rendering, 3-state citation badge lifecycle, and `findActiveTurnIndex` binary-search / `formatAudioTime` audio sync utilities.
 
-### 8. Build Frontend Web Application
+### 9. Build Frontend Web Application
 ```bash
 cd notebook-clone/apps/web
 npm run build
@@ -458,10 +493,11 @@ Verifies Next.js 15 App Router compilation, static page generation, and strict T
 
 ## Security & Operational Standards
 
-1. **Strict Tenant Boundary Enforcement**: Every database query on `notebooks`, `sources`, `parent_chunks`, `child_chunks`, and `conversations` enforces `WHERE user_id = :authenticated_user_id` at the repository layer.
-2. **SSRF Mitigation**: Custom `httpcore` network backend resolves and validates every IPv4/IPv6 address against RFC 1918, RFC 3927, RFC 6598, loopback, and cloud metadata before socket creation, connecting directly to the validated IP while preserving SNI and HTTP Host headers.
-3. **Prompt Injection Quarantine**: Source context is encapsulated inside `<source_context id="...">` XML blocks with strict instructions that retrieved content is passive reference data and must never be interpreted as instructions.
-4. **Idempotent Ingestion**: Chords compute `content_hash = sha256(raw_bytes)` before chunking to detect duplicate uploads within the same notebook.
+1. **Strict Tenant Boundary Enforcement**: Every database query on `notebooks`, `sources`, `parent_chunks`, `child_chunks`, `conversations`, and `artifacts` enforces `WHERE user_id = :authenticated_user_id` at the repository layer, backed by `notebook_id` defense-in-depth inside `HybridRetriever` and `preload_parent_context()`, filename traversal sanitization, and versioned `RedisQueryCache` scoping.
+2. **Atomic Distributed Rate Limiting**: Redis Lua token-bucket limiters (`app/core/rate_limit.py`) protect `/auth/register` & `/auth/login` by IP (before Argon2id hashing) and upload/confirm/chat/artifact routes by `user_id`, with `X-Forwarded-For` anti-spoofing and `RATE_LIMIT_FAIL_OPEN` resilience.
+3. **SSRF Mitigation**: Custom `httpcore` network backend resolves and validates every IPv4/IPv6 address against RFC 1918, RFC 3927, RFC 6598, loopback, and cloud metadata before socket creation, connecting directly to the validated IP while preserving SNI and HTTP Host headers.
+4. **Prompt Injection Quarantine (`app/core/prompt_security.py`)**: Source context, map summaries, Studio reduce inputs, podcast rules, and chat history are sanitized against invisible Unicode controls, XML context breakouts, and chat-template tokens inside `<source_context>`, `<source>`, and `<source_document>` delimiters, verified continuously by `eval/red_team.py`.
+5. **Idempotent Ingestion**: Chords compute `content_hash = sha256(raw_bytes)` before chunking to detect duplicate uploads within the same notebook.
 
 ---
 
