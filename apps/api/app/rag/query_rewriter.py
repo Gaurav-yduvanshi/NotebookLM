@@ -11,6 +11,7 @@ import logging
 import re
 from typing import Any
 
+from app.core.prompt_security import sanitize_untrusted_text
 from app.llm.gateway import LLMGateway
 
 logger = logging.getLogger(__name__)
@@ -72,15 +73,17 @@ class QueryRewriter:
 
         history_lines: list[str] = []
         for msg in (history or []):
-            role = msg.get("role", "user")
-            content = msg.get("content", "")
+            raw_role = str(msg.get("role", "user")).strip().lower()
+            role = "assistant" if raw_role == "assistant" else "user"
+            content = sanitize_untrusted_text(str(msg.get("content", "")))
             if content:
                 history_lines.append(f"{role.capitalize()}: {content}")
 
         conversation_context = "\n".join(history_lines)
+        safe_followup = sanitize_untrusted_text(cleaned_query)
         user_message = (
             f"Conversation History:\n{conversation_context}\n\n"
-            f"Follow-up Question: {cleaned_query}\n\n"
+            f"Follow-up Question: {safe_followup}\n\n"
             "Standalone Search Query:"
         )
 
