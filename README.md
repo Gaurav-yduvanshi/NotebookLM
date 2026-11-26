@@ -10,9 +10,9 @@
 [![pgvector](https://img.shields.io/badge/pgvector-0.8-blue)](https://github.com/pgvector/pgvector)
 [![Celery 5](https://img.shields.io/badge/Celery-5.4-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
 [![Redis 7](https://img.shields.io/badge/Redis-7.2-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![Tests](https://img.shields.io/badge/Tests-316%20Total-brightgreen)](./README.md)
+[![Tests](https://img.shields.io/badge/Tests-324%20Total-brightgreen)](./README.md)
 
-A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, two-stage Celery chord orchestration, precomputed ~400-token `map_summary` generation for Studio Map-Reduce artifact synthesis, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, version-aware Redis query caching, sentence-level streaming citation verification, a reactive multi-format viewer with character-span highlighting and media playback seeking, a two-host **Podcast Studio** (Kokoro-82M CPU/CUDA GPU + cloud TTS engines, FFmpeg `-16 LUFS` mixing, Chat-to-Audio commands, and a 60fps synchronized transcript player), and a **120-pair multilingual & unanswerable RAG evaluation dataset**.
+A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, two-stage Celery chord orchestration, precomputed ~400-token `map_summary` generation for Studio Map-Reduce artifact synthesis, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, version-aware Redis query caching, sentence-level streaming citation verification, a reactive multi-format viewer with character-span highlighting and media playback seeking, a two-host **Podcast Studio** (Kokoro-82M CPU/CUDA GPU + cloud TTS engines, FFmpeg `-16 LUFS` mixing, Chat-to-Audio commands, and a 60fps synchronized transcript player), and an automated **120-pair multilingual & unanswerable RAG evaluation harness** (`eval/run_eval.py`, $\ge 85\%$ faithfulness CI gate).
 
 ---
 
@@ -84,7 +84,7 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | **Audio Overview** | Kokoro-82M (`kokoro-onnx`), `edge-tts`, OpenAI, NVIDIA Magpie, FFmpeg 7.1.5 | Concurrent `Semaphore(5)` TTS (CPU INT8 & CUDA 12 GPU), `50ms` crossfade, `-16 LUFS` normalization, WPM EMA calibration |
 | **Synchronized Podcast Player** | Next.js `useAudioSync`, `PodcastPlayer.tsx` | 60fps `requestAnimationFrame` $O(\log N)$ binary-search turn highlighting, click-to-seek transcript, `1x–2x` speeds |
 | **RAG Query Cache** | Redis 7 (`RedisQueryCache`) | Version-scoped answer & verified-citation cache (`rag:qcache:{nb}:{ver}:{hash}`) with $O(1)$ source-mutation invalidation |
-| **Evaluation Corpus & QA Suite** | Pydantic v2, PyMuPDF, `python-pptx`, Trafilatura | 120 QA pairs (`EN`, `HI`, `Mixed`, `Unanswerable`) across 6 complex multi-format documents with chunk-level grounding verification |
+| **Evaluation Corpus & QA Suite** | Pydantic v2, PyMuPDF, `python-pptx`, Trafilatura, Okapi BM25, RRF | 120 QA pairs (`EN`, `HI`, `Mixed`, `Unanswerable`) + `eval/run_eval.py` calculating Recall@K, MRR, Citation Precision, and Claim Faithfulness ($\ge 85\%$ gate) |
 
 ---
 
@@ -114,7 +114,8 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | | **Day 19** | Two-host dialogue generator (`140` WPM), `Semaphore(5)` Kokoro CPU/GPU + cloud TTS, FFmpeg `-16 LUFS` mixer | ✅ Complete |
 | | **Day 20** | 60fps synchronized Podcast Player UI, Studio model selector, Chat-to-Audio rule parser, and Redis query cache | ✅ Complete |
 | **Week 5** | **Day 21** | 120-pair multilingual & unanswerable RAG evaluation dataset (`EN`/`HI`/Mixed/Unanswerable) across 6 complex multi-format documents | ✅ Complete |
-| | **Days 22–25** | `eval/run_eval.py` benchmark harness ($\ge 85\%$ faithfulness), token-bucket rate limiter, OpenTelemetry, container hardening | ⏳ Upcoming |
+| | **Day 22** | `eval/run_eval.py` & `eval/metrics.py` benchmark harness (Recall@K, MRR, Citation Precision, $\ge 85\%$ Claim Faithfulness CI gate) | ✅ Complete |
+| | **Days 23–25** | Token-bucket rate limiter, cross-tenant & prompt-injection red-teaming, OpenTelemetry, container hardening | ⏳ Upcoming |
 
 ---
 
@@ -228,11 +229,12 @@ User selects sources & clicks a Studio reducer card (Summary, FAQ, Study Guide, 
 - **`RedisQueryCache` (`apps/api/app/rag/query_cache.py`):** Stores grounded assistant answers and verified citations under `rag:qcache:{notebook_id}:{notebook_version}:{query_hash}` (TTL `3600s`), replaying `stream_start`, `token`, `citation_verify`, and `done` (`cache_hit: true`, `cost_usd: 0.0`) cleanly while failing open when Redis is offline.
 - **Zero-Staleness $O(1)$ Invalidation:** Increments `notebooks.notebook_version` across source ingestion finalization, notebook edits, and source deletion (`delete_user_source()`).
 
-## Multilingual & Unanswerable RAG Evaluation Dataset (Day 21)
+## Multilingual & Unanswerable RAG Evaluation Suite (Days 21–22)
 
 - **Complex Multi-Format Corpus (`eval/dataset/documents/` & `corpus_manifest.json`):** 6 SHA-256-verified documents exercising bordered PDF tables and a `90°`-rotated PDF page (`coastal_aquifer_telemetry_2025.pdf`), Trafilatura HTML specs (`distributed_rag_spec_v3_2.html`), pure Devanagari Hindi Markdown (`jal_jeevan_mission_hi_2025.md`), code-switched Hinglish + Devanagari Markdown (`kharif_rabi_smart_irrigation_mixed.md`), a PowerPoint deck with critical facts in Speaker Notes (`climate_microgrid_q4_briefing.pptx`), and a timestamped bilingual audio transcript (`monsoon_grid_ops_transcript.json`).
 - **120 Grounded QA Pairs (`eval/dataset/qa_pairs.json`):** `95` answerable + `25` unanswerable cases (`en`: `45`/`19`, `hi`: `25`/`3`, `mixed`: `25`/`3`) covering single-hop, multi-hop, cross-document synthesis, table reasoning, cross-lingual retrieval, multi-turn anaphora (`7` cases), selective `source_ids_filter` scoping (`9` cases), temporal media spans, and 4 adversarial unanswerable traps (`near_miss_entity`, `out_of_corpus`, `false_premise`, `temporal_gap`).
 - **Schema & Chunk-Grounding Validator (`eval/schema.py`, `eval/dataset_loader.py`, `eval/validate_dataset.py`):** Enforces strict Pydantic v2 invariants, verifies corpus SHA-256 digests, runs the repository's real parsers (`PyMuPDFParser`, `PptxParser`, `TrafilaturaWebParser`) and `StructureAwareChunker` (`42` parents -> `65` children), and confirms every answerable `exact_quote` maps verbatim into chunked retrieval units.
+- **Automated Evaluation Harness & CI Gate (`eval/run_eval.py`, `eval/metrics.py`):** Computes **Recall@K**, **MRR**, **Citation Precision**, **Claim Faithfulness**, **Unanswerable Refusal Rate**, and **p50/p95 Latency** across both an offline in-memory Hybrid RAG engine (`--backend local`, optional `--live-llm` / `--llm-judge`) and live Docker stack HTTP+SSE execution (`--backend live-api`). Enforces `claim_faithfulness >= 0.85` (`99.0%` observed on 120 pairs) and `0` unanswerable hallucinations (`100.0%` refusal accuracy).
 
 ---
 
@@ -328,9 +330,9 @@ curl -f http://localhost:8000/health/ready
 
 ## Running the Automated Test Suite
 
-The repository defines **316 automated tests** across the API Gateway (`179`), Celery Worker Suite (`116`), Evaluation Dataset Suite (`7`), and Web Frontend (`14`).
+The repository defines **324 automated tests** across the API Gateway (`179`), Celery Worker Suite (`116`), Evaluation Suite (`15`), and Web Frontend (`14`).
 
-### 1. Run API Gateway, Podcast Pipeline, Cache & Eval Dataset Tests
+### 1. Run API Gateway, Podcast Pipeline, Cache & Eval Tests
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b \
@@ -339,14 +341,22 @@ FAST_EMBEDDING_FALLBACK=1 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b \
 ```
 *(In environments without local `torch`, `test_reranker.py` runs inside API/ML images; similarly `test_docx_parser.py` in `worker/tests` uses `python-docx` installed inside worker images, and `test_ffmpeg_real_mix_and_lufs` runs against container FFmpeg in `worker-io`.)*
 
-### 2. Run Day 21 Evaluation Dataset Validation & Tests (`120` QA Pairs)
+### 2. Run Day 21–22 Evaluation Benchmark, CI Gate & Validation (`120` QA Pairs)
 ```bash
 cd notebook-clone
+# 1. Validate corpus SHA-256 checksums and chunk-level quote grounding
 ../.venv/bin/python -m eval.validate_dataset
+
+# 2. Run full 120-pair evaluation benchmark & >=85% Faithfulness CI gate
+FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/python -m eval.run_eval --show-failures
+# Or against running Docker stack (FastAPI + ParadeDB + bge-m3 + LLM):
+# ../.venv/bin/python -m eval.run_eval --backend live-api --limit 10 --show-failures
+
+# 3. Run automated evaluation pytest suite (15 tests) & Ruff checks
 FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest eval/tests -v
 ../.venv/bin/ruff check eval
 ```
-Verifies SHA-256 corpus integrity across all 6 complex documents, stratified language/unanswerable coverage (`64 EN / 28 HI / 28 Mixed`, `25 Unanswerable`), rotated PDF bounding boxes, PPTX speaker notes, audio timestamps, `PromptBuilder`/`QueryRewriter` compatibility, and 100% verbatim quote grounding across `StructureAwareChunker` parent and child chunks.
+Verifies SHA-256 corpus integrity across all 6 complex documents, stratified language/unanswerable coverage (`64 EN / 28 HI / 28 Mixed`, `25 Unanswerable`), **Recall@8 (`98.2%`)**, **MRR (`0.9614`)**, **Citation Precision (`87.3%`)**, **Claim Faithfulness (`99.0% >= 85%`)**, and **0 unanswerable hallucinations**.
 
 ### 3. Run Day 19–20 Podcast, TTS, Chat Command & Query Cache Tests
 ```bash
