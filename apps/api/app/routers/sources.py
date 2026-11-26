@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.deps import get_current_user
+from app.core.rate_limit import rate_limit_user
 from app.db.session import get_db
 from app.models.orm import User
 from app.models.schemas import (
@@ -48,6 +49,7 @@ async def confirm_upload(
     id: uuid.UUID,
     body: ConfirmUploadRequest = ConfirmUploadRequest(),
     current_user: User = Depends(get_current_user),
+    _: None = Depends(rate_limit_user("confirm")),
     db: AsyncSession = Depends(get_db),
 ) -> ConfirmUploadResponse:
     return await confirm_source_upload(
