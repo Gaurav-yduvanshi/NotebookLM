@@ -1,0 +1,61 @@
+{
+  "title": "Monsoon Grid & Coastal Desalination Operations Review (Audio Transcript)",
+  "source_format": "audio_transcript",
+  "duration_seconds": 342.0,
+  "speakers": [
+    "Dr. Meera Nair",
+    "Arjun Deshmukh",
+    "Priya Kulkarni"
+  ],
+  "segments": [
+    {
+      "start_sec": 0.0,
+      "end_sec": 41.5,
+      "speaker": "Dr. Meera Nair",
+      "topic": "Monsoon Desalination Turbidity & Fouling",
+      "text": "Good morning everyone. Let us review Q3 monsoon operations at Mandvi-RO-1. Between July 10 and August 25, coastal intake turbidity spiked from a dry-season baseline of 6 NTU to 38 NTU, causing reverse osmosis membrane fouling rates to increase by 14% and pushing transmembrane pressure up by 16.5% before chemical cleaning."
+    },
+    {
+      "start_sec": 42.0,
+      "end_sec": 85.0,
+      "speaker": "Arjun Deshmukh",
+      "topic": "Hinglish Plant Maintenance & Energy Recovery",
+      "text": "Ji Meera, field log ke hisaab se Mandvi-RO-1 par jab TMP rise 15% cross hua, humne automated CIP acid-alkali cycle trigger kiya aur sand pre-filter backwash interval ko 12 hours se ghatakar 6 hours kar diya. Iske bawajood PX isobaric energy recovery device ne 96.2% efficiency maintain ki, jisse specific energy consumption 3.24 kWh/m3 par stable raha."
+    },
+    {
+      "start_sec": 85.5,
+      "end_sec": 129.0,
+      "speaker": "Priya Kulkarni",
+      "topic": "Microgrid LFP Thermal Throttling & Islanding",
+      "text": "On the power side, our Mandvi substation microgrid ran 11 islanded hours during the August 14 coastal feeder fault. Because ambient inverter bay temperatures hit 46 degrees Celsius, the primary LFP battery inverters throttled peak discharge from 12 MW down to 10.2 MW for 35 minutes until secondary chilled-air louvers opened. Importantly, the automated static transfer switch completed islanding in 14 milliseconds, well under the 18 ms SLA."
+    },
+    {
+      "start_sec": 129.5,
+      "end_sec": 176.0,
+      "speaker": "Dr. Meera Nair",
+      "topic": "Jal Jeevan Dual-SIM Telemetry Failover",
+      "text": "Priya, what happened to the rural water quality telemetry packets during that same cyclonic storm? In the Gujarat cluster, single-carrier LoRaWAN gateways briefly experienced 4.2% packet loss over 48 hours. Once the dual-SIM cellular failover firmware patch rolled out on September 2, packet delivery recovered to 99.6% and Tier-1 chlorine residual alerts stayed below the 9.2-minute average latency."
+    },
+    {
+      "start_sec": 176.5,
+      "end_sec": 225.0,
+      "speaker": "Arjun Deshmukh",
+      "topic": "Agri Drip Controller & PM-KUSUM Coordination",
+      "text": "Aur agri telemetry side par bhi ek important observation tha: Kachchh ke 140 tomato plots par monsoon humidity ke baad jab drip line pressure 1.1 Bar tak gira, Kisan operators ne 4-minute sand media backwash SOP execute kiya. Uske baad soil EC 1.42 dS/m par control mein raha aur kisi bhi plot par blossom-end rot report nahi hua."
+    },
+    {
+      "start_sec": 225.5,
+      "end_sec": 278.0,
+      "speaker": "Priya Kulkarni",
+      "topic": "Sodium-Ion Buffer vs LFP Dispatch Metrics",
+      "text": "Looking ahead to summer 2026, our high-ambient test rack using Sodium-ion cells operated cleanly at 52 degrees Celsius without derating, delivering 88.0% round-trip efficiency. However, for continuous desalination pump spinning reserve, LFP remains our primary choice due to its higher 91.4% round-trip efficiency and 6,500-cycle warranty."
+    },
+    {
+      "start_sec": 278.5,
+      "end_sec": 342.0,
+      "speaker": "Dr. Meera Nair",
+      "topic": "Action Items & Brine Outfall Audit",
+      "text": "Let us close with two firm action items before October 30. First, complete the annual benthic brine outfall survey at Mandvi-RO-1 to verify that 150-meter boundary salinity delta remains strictly at or below 1.2 PSU under 1:18 diffuser dilution. Second, upgrade all remaining 42 coastal VWSC solar RO units to 18-hour LFP battery packs ahead of winter cloud cover."
+    }
+  ]
+}

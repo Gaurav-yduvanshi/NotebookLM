@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Distributed Retrieval, Hybrid Search &amp; Verification Architecture Spec v3.2</title>
+  <meta name="author" content="Enterprise Platform Architecture Team">
+  <meta name="date" content="2025-10-15">
+</head>
+<body>
+  <article>
+    <h1>Distributed Retrieval, Hybrid Search &amp; Verification Architecture Spec v3.2</h1>
+
+    <h2>1. Split Worker Fleet &amp; Two-Stage Ingestion Chord</h2>
+    <p>
+      The enterprise RAG platform decouples asynchronous I/O workloads from GPU-accelerated ML inference using two specialized Celery worker tiers. The lightweight <code>worker-io</code> fleet consumes from the <code>ingest_io</code> and <code>studio_tts</code> queues, executing rotation-safe PyMuPDF extraction, DOCX/PPTX parsing, Trafilatura web scraping, single-pass parent-child chunking, and CPU INT8 Kokoro speech synthesis. The heavyweight <code>worker-ml</code> tier listens to <code>ingest_ocr_gpu</code> and <code>studio_tts_gpu</code> with concurrency pinned to 1 to guarantee deterministic CUDA memory ceilings.
+    </p>
+    <p>
+      Multi-page documents execute across a resumable two-stage Celery chord workflow. Stage 1 dispatches parallel page-extraction batches of 10 pages per task and automatically reroutes scanned pages containing fewer than 50 extractable text characters to PaddleOCR on <code>ingest_ocr_gpu</code>. A coordinator task merges all extracted blocks in ascending page order and runs the single-pass <code>StructureAwareChunker</code>, producing 600 to 800 token Parent Chunks and 150 to 200 token Child Chunks with 15% sliding sentence overlap. Stage 2 fans out embedding batches of 64 child chunks backed by SHA-256 deduplication in <code>embedding_cache</code> and concludes by generating a 400-token structured JSONB <code>map_summary</code> inside <code>finalize_source_ingestion</code>.
+    </p>
+
+    <h2>2. Hybrid Retrieval, Reranking &amp; Calibration Matrix</h2>
+    <p>
+      Every user question enters a multi-stage retrieval pipeline combining dense semantic search in pgvector 0.8 with lexical BM25 ranking in ParadeDB <code>pg_search</code>. Vector queries execute inside a transaction-scoped block setting <code>hnsw.iterative_scan = relaxed_order</code> and <code>hnsw.ef_search = 100</code> over an HNSW index built with <code>m = 16</code> and <code>ef_construction = 64</code>. Lexical BM25 queries push <code>notebook_id</code> and selected <code>source_ids</code> directly into <code>paradedb.boolean</code> using an ICU multilingual tokenizer that supports both Latin and Devanagari scripts.
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Pipeline Stage</th>
+          <th>Component / Model</th>
+          <th>Calibrated Parameter</th>
+          <th>Operational Purpose</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Dense Vector Search</td>
+          <td>BAAI/bge-m3 (1024-d)</td>
+          <td>Top 30 candidates, ef_search=100</td>
+          <td>Multilingual semantic recall with relaxed HNSW scan</td>
+        </tr>
+        <tr>
+          <td>Lexical Full-Text Search</td>
+          <td>ParadeDB pg_search BM25</td>
+          <td>Top 30 candidates, ICU tokenizer</td>
+          <td>Exact entity, acronym, and Devanagari keyword matching</td>
+        </tr>
+        <tr>
+          <td>Rank Fusion</td>
+          <td>Reciprocal Rank Fusion</td>
+          <td>Smoothing constant k=60</td>
+          <td>Combines dense and BM25 rankings without score scaling</td>
+        </tr>
+        <tr>
+          <td>Cross-Encoder Reranker</td>
+          <td>BAAI/bge-reranker-v2-m3</td>
+          <td>Top 30 to Top 8, min_score=0.25</td>
+          <td>Triggers grounded refusal when evidence score falls below 0.25</td>
+        </tr>
+        <tr>
+          <td>Citation Verifier</td>
+          <td>Cosine + Weighted NLI</td>
+          <td>Composite threshold=0.70</td>
+          <td>Sub-aligns parent citations to exact child bboxes or emits Low support</td>
+        </tr>
+        <tr>
+          <td>Redis Query Cache</td>
+          <td>RedisQueryCache</td>
+          <td>TTL=3600s, version-keyed</td>
+          <td>O(1) invalidation via notebooks.notebook_version increments</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>3. Citation Verification, Caching &amp; Latency SLAs</h2>
+    <p>
+      When the cross-encoder top score drops below 0.25 and lexical evidence coverage fails the 0.50 fallback gate, the chat orchestrator short-circuits immediately with a grounded refusal message rather than invoking the generative LLM. For supported queries, retrieved context blocks are quarantined inside XML <code>&lt;source_context&gt;</code> tags with escaped attributes to block document-borne prompt injection.
+    </p>
+    <p>
+      During streaming generation, a sentence buffer segments completed claims and invokes the asynchronous <code>CitationVerifier</code>. Each cited parent block is scored against all preloaded sibling child chunks using cosine similarity and directional NLI entailment. Claims scoring at or above 0.70 emit a verified <code>citation_verify</code> SSE payload with normalized bounding boxes, character offsets, or timestamps; claims below 0.70 emit an amber unverified indicator with reason <code>Low support</code> without deleting streamed prose. End-to-end latency targets require hybrid retrieval plus reranking under 400 ms and time-to-first-token (TTFT) under 2.0 seconds.
+    </p>
+
+    <h2>4. Podcast Audio Mixing &amp; SSRF Security Guardrails</h2>
+    <p>
+      The Studio Podcast engine calibrates two-host dialogue scripts around a baseline rate of 140 words per minute (WPM), dynamically updated per TTS provider via Redis exponential moving average. Turn audio synthesis runs concurrently behind <code>asyncio.Semaphore(5)</code> with isolated per-turn exponential retries. The FFmpeg mixer stitches turns using 50 ms triangular crossfades, clamps duration-drift speed correction to the <code>[0.94, 1.07]</code> <code>atempo</code> range, and normalizes loudness via two-pass EBU R128 <code>loudnorm</code> to -16.0 LUFS at 192 kbps MP3.
+    </p>
+    <p>
+      All external web fetches traverse a socket-level <code>SSRFSafeTransport</code> backend that performs DNS resolution prior to TCP socket opening, rejects RFC 1918 private networks, loopback addresses, RFC 3927 link-local metadata endpoints (such as <code>169.254.169.254</code>), and enforces a strict 15 MB download cap across redirect hops.
+    </p>
+  </article>
+</body>
+</html>
