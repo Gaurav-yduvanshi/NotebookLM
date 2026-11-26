@@ -234,7 +234,7 @@ User selects sources & clicks a Studio reducer card (Summary, FAQ, Study Guide, 
 - **Complex Multi-Format Corpus (`eval/dataset/documents/` & `corpus_manifest.json`):** 6 SHA-256-verified documents exercising bordered PDF tables and a `90°`-rotated PDF page (`coastal_aquifer_telemetry_2025.pdf`), Trafilatura HTML specs (`distributed_rag_spec_v3_2.html`), pure Devanagari Hindi Markdown (`jal_jeevan_mission_hi_2025.md`), code-switched Hinglish + Devanagari Markdown (`kharif_rabi_smart_irrigation_mixed.md`), a PowerPoint deck with critical facts in Speaker Notes (`climate_microgrid_q4_briefing.pptx`), and a timestamped bilingual audio transcript (`monsoon_grid_ops_transcript.json`).
 - **120 Grounded QA Pairs (`eval/dataset/qa_pairs.json`):** `95` answerable + `25` unanswerable cases (`en`: `45`/`19`, `hi`: `25`/`3`, `mixed`: `25`/`3`) covering single-hop, multi-hop, cross-document synthesis, table reasoning, cross-lingual retrieval, multi-turn anaphora (`7` cases), selective `source_ids_filter` scoping (`9` cases), temporal media spans, and 4 adversarial unanswerable traps (`near_miss_entity`, `out_of_corpus`, `false_premise`, `temporal_gap`).
 - **Schema & Chunk-Grounding Validator (`eval/schema.py`, `eval/dataset_loader.py`, `eval/validate_dataset.py`):** Enforces strict Pydantic v2 invariants, verifies corpus SHA-256 digests, runs the repository's real parsers (`PyMuPDFParser`, `PptxParser`, `TrafilaturaWebParser`) and `StructureAwareChunker` (`42` parents -> `65` children), and confirms every answerable `exact_quote` maps verbatim into chunked retrieval units.
-- **Automated Evaluation Harness & CI Gate (`eval/run_eval.py`, `eval/metrics.py`):** Computes **Recall@K**, **MRR**, **Citation Precision**, **Claim Faithfulness**, **Unanswerable Refusal Rate**, and **p50/p95 Latency** across both an offline in-memory Hybrid RAG engine (`--backend local`, optional `--live-llm` / `--llm-judge`) and live Docker stack HTTP+SSE execution (`--backend live-api`). Enforces `claim_faithfulness >= 0.85` (`99.0%` observed on 120 pairs) and `0` unanswerable hallucinations (`100.0%` refusal accuracy).
+- **Automated Evaluation Harness & CI Gate (`eval/run_eval.py`, `eval/metrics.py`):** Computes **Recall@K**, **MRR**, **Citation Precision**, **Claim Faithfulness**, **Unanswerable Refusal Rate**, and **p50/p95 Latency** across both an offline in-memory Hybrid RAG engine (`--backend local`, optional `--live-llm` / `--llm-judge`) and live Docker stack HTTP+SSE execution (`--backend live-api`). Enforces `claim_faithfulness >= 0.85` (`100.0%` observed on 120 pairs) and `0` unanswerable hallucinations (`100.0%` refusal accuracy).
 
 ---
 
@@ -356,7 +356,7 @@ FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/python -m eval.run_eval --show-failures
 FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest eval/tests -v
 ../.venv/bin/ruff check eval
 ```
-Verifies SHA-256 corpus integrity across all 6 complex documents, stratified language/unanswerable coverage (`64 EN / 28 HI / 28 Mixed`, `25 Unanswerable`), **Recall@8 (`98.2%`)**, **MRR (`0.9614`)**, **Citation Precision (`87.3%`)**, **Claim Faithfulness (`99.0% >= 85%`)**, and **0 unanswerable hallucinations**.
+Verifies SHA-256 corpus integrity across all 6 complex documents, stratified language/unanswerable coverage (`64 EN / 28 HI / 28 Mixed`, `25 Unanswerable`), **Recall@8 (`99.3%`)**, **MRR (`0.9596`)**, **Citation Precision (`87.7%`)**, **Claim Faithfulness (`100.0% >= 85%`)**, and **0 unanswerable hallucinations**.
 
 ### 3. Run Day 19–20 Podcast, TTS, Chat Command & Query Cache Tests
 ```bash
