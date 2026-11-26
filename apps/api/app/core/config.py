@@ -131,6 +131,23 @@ class Settings(BaseSettings):
     QUERY_CACHE_TTL_SECONDS: int = Field(default=3600, ge=60)
     QUERY_CACHE_CACHE_REFUSALS: bool = False
 
+    # ── Redis Token-Bucket Rate Limiting (Day 23) ────────────────────────────
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_FAIL_OPEN: bool = True
+    RATE_LIMIT_TRUST_PROXY_HEADERS: bool = False
+    RATE_LIMIT_AUTH_REGISTER_CAPACITY: int = Field(default=10, ge=1)
+    RATE_LIMIT_AUTH_REGISTER_WINDOW_SECONDS: int = Field(default=60, ge=1)
+    RATE_LIMIT_AUTH_LOGIN_CAPACITY: int = Field(default=10, ge=1)
+    RATE_LIMIT_AUTH_LOGIN_WINDOW_SECONDS: int = Field(default=60, ge=1)
+    RATE_LIMIT_UPLOAD_CAPACITY: int = Field(default=20, ge=1)
+    RATE_LIMIT_UPLOAD_WINDOW_SECONDS: int = Field(default=60, ge=1)
+    RATE_LIMIT_CONFIRM_CAPACITY: int = Field(default=15, ge=1)
+    RATE_LIMIT_CONFIRM_WINDOW_SECONDS: int = Field(default=60, ge=1)
+    RATE_LIMIT_CHAT_CAPACITY: int = Field(default=20, ge=1)
+    RATE_LIMIT_CHAT_WINDOW_SECONDS: int = Field(default=60, ge=1)
+    RATE_LIMIT_ARTIFACT_CAPACITY: int = Field(default=10, ge=1)
+    RATE_LIMIT_ARTIFACT_WINDOW_SECONDS: int = Field(default=60, ge=1)
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def is_production(self) -> bool:
