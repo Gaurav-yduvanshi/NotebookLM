@@ -34,6 +34,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     "structlog>=24.1" \
     "opentelemetry-api>=1.25" \
     "opentelemetry-sdk>=1.25" \
+    "opentelemetry-exporter-otlp-proto-http>=1.25" \
     "prometheus-client>=0.20" \
     "tiktoken>=0.7" \
     "celery>=5.4" \
@@ -43,6 +44,18 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 
 # ── Stage 2: Runtime ─────────────────────────────────────────────────────────
 FROM python:3.12-slim AS runtime
+
+ARG GIT_SHA=dev
+ARG BUILD_DATE=unknown
+ARG APP_VERSION=0.1.0
+
+LABEL org.opencontainers.image.title="notebooklm-api" \
+      org.opencontainers.image.description="NotebookLM Enterprise Clone FastAPI Gateway" \
+      org.opencontainers.image.source="https://github.com/Gaurav-yduvanshi/NotebookLM" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.licenses="Apache-2.0"
 
 WORKDIR /app
 
@@ -68,4 +81,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
     CMD curl -f http://localhost:8000/health || exit 1
 
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${API_WORKERS:-1}"]
+CMD ["sh", "-c", "if [ -n \"${PROMETHEUS_MULTIPROC_DIR:-}\" ]; then mkdir -p \"${PROMETHEUS_MULTIPROC_DIR}\" && rm -f \"${PROMETHEUS_MULTIPROC_DIR}\"/*.db 2>/dev/null || true; fi; uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${API_WORKERS:-1}"]
