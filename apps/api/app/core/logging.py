@@ -11,8 +11,10 @@ import logging
 import sys
 import uuid
 from contextvars import ContextVar
+from typing import Any
 
 import structlog
+from opentelemetry import trace
 
 from app.core.config import settings
 
@@ -29,9 +31,27 @@ def get_request_id() -> str:
     return rid
 
 
-def add_request_id(logger: object, method: str, event_dict: dict) -> dict:  # noqa: ARG001
+def add_request_id(
+    logger: object,
+    method: str,
+    event_dict: dict[str, Any],
+) -> dict[str, Any]:  # noqa: ARG001
     """structlog processor: inject request_id into every log record."""
     event_dict["request_id"] = get_request_id()
+    return event_dict
+
+
+def add_trace_context(
+    logger: object,
+    method: str,
+    event_dict: dict[str, Any],
+) -> dict[str, Any]:  # noqa: ARG001
+    """structlog processor: inject active OpenTelemetry trace_id and span_id."""
+    span = trace.get_current_span()
+    ctx = span.get_span_context() if span is not None else None
+    if ctx is not None and ctx.is_valid:
+        event_dict["trace_id"] = f"{ctx.trace_id:032x}"
+        event_dict["span_id"] = f"{ctx.span_id:016x}"
     return event_dict
 
 
@@ -39,16 +59,18 @@ def configure_logging() -> None:
     """Configure structlog + standard library logging for the application."""
     log_level = getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO)
 
-    shared_processors: list = [
+    shared_processors: list[Any] = [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_logger_name,
         structlog.stdlib.add_log_level,
         structlog.stdlib.PositionalArgumentsFormatter(),
         structlog.processors.TimeStamper(fmt="iso"),
         add_request_id,
+        add_trace_context,
         structlog.processors.StackInfoRenderer(),
     ]
 
+    renderer: Any
     if settings.is_production:
         # JSON output for aggregators
         renderer = structlog.processors.JSONRenderer()
