@@ -209,6 +209,11 @@ class ArtifactOut(OrmBase):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class UsageOut(BaseModel):
+    notebook_id: uuid.UUID | None = None
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    total_tokens: int = 0
     cost_usd: float = 0.0
+    assistant_messages: int = 0
+    cache_hits: int = 0
+    avg_ttft_ms: float | None = None
