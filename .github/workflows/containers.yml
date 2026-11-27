@@ -1,0 +1,211 @@
+name: Production Container Build & GHCR Release Pipeline
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*.*.*"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_gpu_worker:
+        description: "Build CUDA 12.4 GPU worker image (worker-ml-gpu)"
+        required: false
+        type: boolean
+        default: true
+
+concurrency:
+  group: containers-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+  security-events: write
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build-and-verify:
+    name: Build & Verify (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            dockerfile: infra/docker/Dockerfile.api
+            image_suffix: notebooklm-api
+            build_args: ""
+          - name: worker-io
+            dockerfile: infra/docker/Dockerfile.worker-io
+            image_suffix: notebooklm-worker-io
+            build_args: ""
+          - name: worker-ml-cpu
+            dockerfile: infra/docker/Dockerfile.worker-ml.cpu
+            image_suffix: notebooklm-worker-ml
+            build_args: ""
+          - name: web
+            dockerfile: infra/docker/Dockerfile.web
+            image_suffix: notebooklm-web
+            build_args: "NEXT_PUBLIC_API_URL=http://localhost:8000"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set lowercase GHCR owner
+        run: echo "GHCR_OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata and OCI tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.GHCR_OWNER }}/${{ matrix.image_suffix }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build local smoke image with BuildKit cache
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: notebook-clone/${{ matrix.image_suffix }}:ci
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            BUILD_DATE=${{ steps.meta.outputs.created }}
+            APP_VERSION=${{ steps.meta.outputs.version }}
+            ${{ matrix.build_args }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+      - name: Smoke-test built API container (/health and /metrics)
+        if: matrix.name == 'api'
+        run: |
+          docker run --rm notebook-clone/${{ matrix.image_suffix }}:ci python -c \
+            "import prometheus_client, opentelemetry.exporter.otlp.proto.http.trace_exporter; from fastapi.testclient import TestClient; from app.main import app; c = TestClient(app); assert c.get('/health').status_code == 200; r = c.get('/metrics'); assert r.status_code == 200 and 'notebook_http_requests_total' in r.text; print('API container smoke OK')"
+
+      - name: Smoke-test built Worker I/O container
+        if: matrix.name == 'worker-io'
+        run: |
+          docker run --rm --entrypoint python notebook-clone/${{ matrix.image_suffix }}:ci -c \
+            "import prometheus_client, opentelemetry.exporter.otlp.proto.http.trace_exporter, worker.celery_app, worker.telemetry; print('worker-io container smoke OK')"
+
+      - name: Smoke-test built Worker ML (CPU) container
+        if: matrix.name == 'worker-ml-cpu'
+        run: |
+          docker run --rm --entrypoint python notebook-clone/${{ matrix.image_suffix }}:ci -c \
+            "import prometheus_client, opentelemetry.exporter.otlp.proto.http.trace_exporter, worker.celery_app, worker.tasks.ocr_tasks; print('worker-ml-cpu container smoke OK')"
+
+      - name: Smoke-test built Next.js Web container (/api/health)
+        if: matrix.name == 'web'
+        run: |
+          docker run -d --name smoke-web -p 3000:3000 notebook-clone/${{ matrix.image_suffix }}:ci
+          trap 'docker rm -f smoke-web >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:3000/api/health | grep -q '"ok"'; then
+              echo "web container smoke OK"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs smoke-web
+          exit 1
+
+      - name: Run Trivy vulnerability scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: notebook-clone/${{ matrix.image_suffix }}:ci
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Push production image with SBOM & provenance to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            BUILD_DATE=${{ steps.meta.outputs.created }}
+            APP_VERSION=${{ steps.meta.outputs.version }}
+            ${{ matrix.build_args }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          provenance: true
+          sbom: true
+
+  build-gpu-worker:
+    name: Build & Push CUDA GPU Worker (worker-ml-gpu)
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_gpu_worker)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set lowercase GHCR owner
+        run: echo "GHCR_OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata for GPU worker
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.GHCR_OWNER }}/notebooklm-worker-ml-gpu
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+            type=raw,value=gpu,enable={{is_default_branch}}
+
+      - name: Build and push GPU worker image to GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile.worker-ml
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            BUILD_DATE=${{ steps.meta.outputs.created }}
+            APP_VERSION=${{ steps.meta.outputs.version }}
+          cache-from: type=gha,scope=worker-ml-gpu
+          cache-to: type=gha,mode=max,scope=worker-ml-gpu
+          provenance: true
+          sbom: true
