@@ -10,7 +10,7 @@
 [![pgvector](https://img.shields.io/badge/pgvector-0.8-blue)](https://github.com/pgvector/pgvector)
 [![Celery 5](https://img.shields.io/badge/Celery-5.4-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
 [![Redis 7](https://img.shields.io/badge/Redis-7.2-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![Tests](https://img.shields.io/badge/Tests-360%20Total-brightgreen)](./README.md)
+[![Tests](https://img.shields.io/badge/Tests-376%20Total-brightgreen)](./README.md)
 
 A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, atomic Redis token-bucket rate limiters, strict cross-tenant isolation, hardened XML/template prompt-injection quarantine with automated red-teaming (`eval/red_team.py`), two-stage Celery chord orchestration, precomputed ~400-token `map_summary` generation for Studio Map-Reduce artifact synthesis, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, version-aware Redis query caching, sentence-level streaming citation verification, a reactive multi-format viewer with character-span highlighting and media playback seeking, a two-host **Podcast Studio** (Kokoro-82M CPU/CUDA GPU + cloud TTS engines, FFmpeg `-16 LUFS` mixing, Chat-to-Audio commands, and a 60fps synchronized transcript player), and an automated **120-pair multilingual & unanswerable RAG evaluation harness** (`eval/run_eval.py`, $\ge 85\%$ faithfulness CI gate).
 
@@ -118,7 +118,8 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | **Week 5** | **Day 21** | 120-pair multilingual & unanswerable RAG evaluation dataset (`EN`/`HI`/Mixed/Unanswerable) across 6 complex multi-format documents | ✅ Complete |
 | | **Day 22** | `eval/run_eval.py` & `eval/metrics.py` benchmark harness (Recall@K, MRR, Citation Precision, $\ge 85\%$ Claim Faithfulness CI gate) | ✅ Complete |
 | | **Day 23** | Atomic Redis token-bucket rate limiters, cross-tenant isolation suite, shared XML/template prompt quarantine & red-team harness (`eval/red_team.py`) | ✅ Complete |
-| | **Days 24–25** | OpenTelemetry distributed tracing, Prometheus metrics, GitHub Actions CI/CD, and release runbooks | ⏳ Upcoming |
+| | **Day 24** | Prometheus metrics (`/metrics`, 5 SLO alert rules), W3C OpenTelemetry distributed tracing, `GET /notebooks/{id}/usage`, hardened Dockerfiles & GitHub Actions CI/CD | ✅ Complete |
+| | **Day 25** | End-to-end smoke tests, latency SLA verification (TTFT $< 2.0\text{ s}$, retrieval $< 400\text{ ms}$), and release runbooks | ⏳ Upcoming |
 
 ---
 
@@ -249,6 +250,24 @@ User selects sources & clicks a Studio reducer card (Summary, FAQ, Study Guide, 
 
 ---
 
+## Production Observability, Usage Ledger & CI/CD (Day 24)
+
+- **Prometheus Metrics (`apps/api/app/core/metrics.py`, `GET /metrics`):**
+  - Pure ASGI `MetricsAndRequestIdMiddleware` captures `notebook_http_requests_total`, `notebook_http_request_duration_seconds`, and `notebook_http_requests_in_progress` across standard JSON endpoints and streaming SSE responses while normalizing parameterized FastAPI route templates via `resolve_route_template()` (preventing `/notebooks/{id}/*` UUID cardinality explosion).
+  - Emits domain metrics across RAG stage latencies (`notebook_rag_stage_duration_seconds`), query/cache/citation outcomes, LLM calls/tokens/cost (`notebook_llm_tokens_total`, `notebook_llm_cost_usd_total`), rate-limit decisions, prompt-injection detections, TTS turn/script synthesis, Studio artifacts, persistent embedding cache lookups, and Celery tasks (`notebook_celery_tasks_total`, `notebook_celery_task_duration_seconds`), with `PROMETHEUS_MULTIPROC_DIR` aggregation and optional Bearer `METRICS_AUTH_TOKEN` guard.
+  - Preconfigured `infra/prometheus/prometheus.yml` scrapes `api:8000`, `worker-io:9101`, and `worker-ml:9102`; `infra/prometheus/alerts.yml` evaluates 5 SLO alert rules (`HighApi5xxErrorRate`, `RagRetrievalLatencyBreach`, `RagTtftSlaBreach`, `CeleryTaskFailureBurst`, `RateLimitBackendErrors`).
+- **OpenTelemetry W3C Distributed Tracing (`apps/api/app/core/tracing.py`, `worker/telemetry.py`):**
+  - Propagates W3C `traceparent`/`tracestate` headers across FastAPI HTTP/SSE requests (`X-Trace-Id` response header), `LLMGateway` (`llm.stream`, `llm.complete`), `ConcurrentTTSSynthesizer` (`tts.synthesize_script`, `tts.synthesize_turn`), `StorageService` (`s3.put_object`, `s3.delete_object`), SQLAlchemy (`db.{op}`), and Celery tasks (`before_task_publish` -> `task_prerun` `celery.task/{task_name}` consumer spans) while preserving structured non-string Celery protocol headers (`timelimit`, `retries`, `stamps`).
+  - Structlog automatically injects `request_id`, `trace_id`, and `span_id` into structured JSON/console logs via `add_trace_context`.
+- **Per-Notebook Usage Accounting (`GET /notebooks/{id}/usage`):**
+  - Tenant-isolated service (`apps/api/app/services/usage_service.py`, `UsageOut`) aggregating `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_usd`, `assistant_messages`, `cache_hits`, and `avg_ttft_ms` across all conversations owned by the authenticated user.
+- **Hardened Multi-Stage Containers & GitHub Actions Pipelines (`.github/workflows/ci.yml`, `.github/workflows/containers.yml`):**
+  - All 5 Dockerfiles include OCI image labels (`GIT_SHA`, `BUILD_DATE`, `APP_VERSION`), container `HEALTHCHECK`s, non-root runtime users on API/Web, OTLP HTTP tracing exporters, and `PROMETHEUS_MULTIPROC_DIR` initialization.
+  - Local `observability` compose profile (`make up-observability`) starts Jaeger UI (`:16686`, OTLP HTTP `:4318`) and Prometheus (`:9090`), alongside a standalone `docker-compose.prod.yml` manifest.
+  - `.github/workflows/ci.yml` executes Ruff lint checks, strict Mypy type checks, Next.js test & production build, full API/Worker/Eval suites, Day 22 RAG eval & Day 23 red-team gates, and live ParadeDB migration + Redis integration checks; `.github/workflows/containers.yml` builds all container images, runs live smoke probes + Trivy CVE scans, and pushes GHCR images with SBOM and provenance attestations.
+
+---
+
 ## Multi-Format Ingestion & Viewer Matrix
 
 Every document and media parser outputs ordered sequences of normalized `Block` objects with lossless locator annotations:
@@ -341,9 +360,29 @@ curl -f http://localhost:8000/health/ready
 
 ## Running the Automated Test Suite
 
-The repository defines **360 automated tests** across the API Gateway (`211`), Celery Worker Suite (`117`), Evaluation & Red-Team Suite (`18`), and Web Frontend (`14`).
+The repository defines **376 automated tests** across the API Gateway (`222`), Celery Worker Suite (`119`), Evaluation & Red-Team/CI Suite (`21`), and Web Frontend (`14`).
 
-### 1. Run Day 23 Security, Rate-Limiter, Cross-Tenant & Red-Team Suites
+### 1. Run Day 24 Observability, Usage & CI Pipeline Validation
+```bash
+cd notebook-clone
+# Run Day 24 observability & CI suite (16 tests: Prometheus /metrics, OTel tracing, Celery propagation, GET /usage, CI YAML checks)
+make observability-test
+
+# Lint, strict Mypy & Next.js frontend checks
+.venv/bin/ruff check --select E9,F821,F822,F823 apps/api worker eval
+../.venv/bin/mypy --config-file apps/api/pyproject.toml \
+  apps/api/app/core/metrics.py apps/api/app/core/tracing.py \
+  apps/api/app/core/logging.py apps/api/app/services/usage_service.py worker/telemetry.py
+cd apps/web && npm test && npm run build
+
+# Validate compose configs and build all 4 production CPU/Web images
+cd .. && make verify-containers
+
+# Optional: start local Jaeger UI (http://localhost:16686) & Prometheus (http://localhost:9090)
+make up-observability
+```
+
+### 2. Run Day 23 Security, Rate-Limiter, Cross-Tenant & Red-Team Suites
 ```bash
 cd notebook-clone
 # Run Day 23 security suite (47 tests: rate limiter, cross-tenant, prompt-injection red-team, auth/JWT)
@@ -352,42 +391,41 @@ make security-test
 # Run Day 23 Prompt-Injection Red-Team CLI gate (16 attack vectors across 7 categories)
 make redteam
 # Optional JSON report or live checks:
-# FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/python -m eval.red_team --show-cases --output /tmp/day23_redteam.json
-# ../.venv/bin/python -m eval.red_team --backend live-llm --show-cases
-# ../.venv/bin/python -m eval.red_team --backend live-api --show-cases
+# FAST_EMBEDDING_FALLBACK=1 .venv/bin/python -m eval.red_team --show-cases --output /tmp/day23_redteam.json
+# .venv/bin/python -m eval.red_team --backend live-llm --show-cases
+# .venv/bin/python -m eval.red_team --backend live-api --show-cases
 ```
 *(Verifies atomic Redis `TOKEN_BUCKET_LUA` burst/refill, `X-RateLimit-*` + `Retry-After` headers, `X-Forwarded-For` anti-spoofing, JWT `alg=none`/forgery rejection, cross-tenant BOLA/IDOR isolation across CRUD/SSE/S3/Redis/RAG/Studio, and `100.0%` prompt-injection quarantine compliance.)*
 
-### 2. Run API Gateway, Podcast Pipeline, Cache & Eval Tests
+### 3. Run Full API, Worker & Eval Suite
 ```bash
 cd notebook-clone
+# If your local .env overrides LLM_MODEL, pass the default config model when running test_llm_gateway.py
 FAST_EMBEDDING_FALLBACK=1 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b \
-  ../.venv/bin/pytest apps/api/tests worker/tests/test_podcast_pipeline.py eval/tests \
-  --ignore=apps/api/tests/test_reranker.py -v
+  make test
 ```
-*(In environments without local `torch`, `test_reranker.py` (`7` tests) runs inside API/ML images; similarly `test_docx_parser.py` (`8` tests) in `worker/tests` uses `python-docx` installed inside worker images, and `test_ffmpeg_real_mix_and_lufs` runs against container FFmpeg in `worker-io`.)*
 
-### 3. Run Day 21–22 Evaluation Benchmark, CI Gate & Validation (`120` QA Pairs)
+### 4. Run Day 21–22 Evaluation Benchmark, CI Gate & Validation (`120` QA Pairs)
 ```bash
 cd notebook-clone
 # 1. Validate corpus SHA-256 checksums and chunk-level quote grounding
-../.venv/bin/python -m eval.validate_dataset
+.venv/bin/python -m eval.validate_dataset
 
 # 2. Run full 120-pair evaluation benchmark & >=85% Faithfulness CI gate
-FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/python -m eval.run_eval --show-failures
+make eval
 # Or against running Docker stack (FastAPI + ParadeDB + bge-m3 + LLM):
-# ../.venv/bin/python -m eval.run_eval --backend live-api --limit 10 --show-failures
+# .venv/bin/python -m eval.run_eval --backend live-api --limit 10 --show-failures
 
-# 3. Run automated evaluation & red-team pytest suite (18 tests) & Ruff checks
-FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest eval/tests -v
-../.venv/bin/ruff check eval
+# 3. Run automated evaluation & CI workflow pytest suite (21 tests) & Ruff checks
+FAST_EMBEDDING_FALLBACK=1 .venv/bin/python -m pytest eval/tests -v
+.venv/bin/ruff check eval
 ```
 Verifies SHA-256 corpus integrity across all 6 complex documents, stratified language/unanswerable coverage (`64 EN / 28 HI / 28 Mixed`, `25 Unanswerable`), **Recall@8 (`99.3%`)**, **MRR (`0.9596`)**, **Citation Precision (`87.7%`)**, **Claim Faithfulness (`100.0% >= 85%`)**, and **0 unanswerable hallucinations**.
 
-### 4. Run Day 19–20 Podcast, TTS, Chat Command & Query Cache Tests
+### 5. Run Day 19–20 Podcast, TTS, Chat Command & Query Cache Tests
 ```bash
 cd notebook-clone
-FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest \
+FAST_EMBEDDING_FALLBACK=1 .venv/bin/python -m pytest \
   worker/tests/test_podcast_pipeline.py \
   apps/api/tests/test_artifacts.py \
   apps/api/tests/test_audio_command.py \
@@ -395,10 +433,13 @@ FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest \
   apps/api/tests/test_chat_sse.py -v
 ```
 
-### 5. Verify Live Container CPU & GPU Audio Synthesis & Rate Limiters
+### 6. Verify Live Container CPU & GPU Audio Synthesis, Metrics & Rate Limiters
 ```bash
 # Verified inside notebook-worker-io (Kokoro INT8 CPU) & notebook-worker-ml (CUDA 12 ORT)
 docker compose -f docker-compose.gpu.yml up -d
+
+# Check Prometheus metrics exposition
+curl -s http://localhost:8000/metrics | head -n 25
 
 # Burst-test live Redis token-bucket rate limiter on /auth/login (returns 429 after 10 attempts)
 for i in $(seq 1 12); do
@@ -407,12 +448,13 @@ for i in $(seq 1 12); do
 done
 ```
 
-### 6. Run Worker Ingestion & Studio Reducer Tests (117 tests in worker runtime)
+### 7. Run Worker Ingestion, Telemetry & Studio Reducer Tests (119 tests)
 ```bash
 cd notebook-clone
-FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/python -m pytest worker/tests -v
+FAST_EMBEDDING_FALLBACK=1 .venv/bin/python -m pytest worker/tests -v
 ```
 Tests verify:
+- Celery W3C `traceparent` propagation (`before_task_publish` / `task_prerun` / `task_postrun`), Celery `timelimit`/`retries`/`stamps` type preservation, and `instrument_celery_task` Prometheus metrics (`test_worker_telemetry.py`)
 - Two-host podcast script budgeting (`140` WPM calibration), `Semaphore(5)` TTS concurrency, isolated per-turn retries, Kokoro `model-files-v1.0` caching, CPU vs CUDA session selection, `50ms` crossfade timeline, `-16 LUFS` loudnorm parsing, Redis WPM EMA calibration, and Celery audio tasks (`test_podcast_pipeline.py`)
 - Executive Summary, FAQ, Study Guide, and Timeline Pydantic reducers, schema validation, NVIDIA token budget preservation, code-fence stripping, and extractive fallback (`test_reducers.py`)
 - Celery `generate_studio_artifact` state machine transitions (`queued` -> `running` -> `ready`) (`test_reducers.py`)
@@ -429,8 +471,11 @@ Tests verify:
 - Embedding batcher, cache hits, and deterministic vectors (`test_embedder.py`)
 - Redis Streams progress events (`test_events.py`)
 
-### 7. Run API Gateway, Security & RAG Cache Tests (211 tests)
+### 8. Run API Gateway, Observability, Security & RAG Cache Tests (222 tests)
 Tests verify:
+- Prometheus `/metrics` exposition, optional Bearer `METRICS_AUTH_TOKEN` enforcement, `resolve_route_template` cardinality safety, LLM/RAG/TTS/rate-limit/cache/prompt-security emission (`test_metrics.py`)
+- OpenTelemetry W3C `traceparent` propagation, `X-Trace-Id` response header, full HTTP -> RAG -> LLM SSE parent-child span hierarchy, structlog `trace_id`/`span_id` injection, and TTS script/turn spans (`test_tracing.py`)
+- Per-notebook multi-conversation token, USD cost, assistant count, cache hits, and TTFT aggregation plus cross-tenant/auth blocking (`test_usage.py`)
 - Atomic Redis Lua token-bucket rate limiters (`auth_register`, `auth_login`, `upload`, `confirm`, `chat`, `artifact`), `X-RateLimit-*` / `Retry-After` headers, proxy anti-spoofing, and fail-open behavior (`test_rate_limiter.py`)
 - Complete cross-tenant isolation & BOLA/IDOR security matrix across JWT forgery (`alg=none`), notebooks, sources, storage traversal, SSE, chat `source_ids`/`conversation_id`, artifacts, `preload_parent_context`, and `RedisQueryCache` (`test_cross_tenant_security.py`)
 - Adversarial prompt-injection red-teaming across XML/chat-template breakouts, Unicode bidi/zero-width stealth, secret/markdown exfiltration, Studio/Podcast/Summarizer quarantine, and ungrounded refusal (`test_prompt_injection_redteam.py`)
@@ -488,6 +533,10 @@ Verifies Next.js 15 App Router compilation, static page generation, and strict T
 | `GET` | `/notebooks/{id}/artifacts` | List all studio artifacts generated for this notebook (with presigned `audio_url`) | Bearer |
 | `GET` | `/artifacts/{id}` | Poll studio artifact status, structured JSON content, and presigned `audio_url` | Bearer |
 | `DELETE` | `/artifacts/{id}` | Permanently delete studio artifact and associated MinIO audio object | Bearer |
+| `GET` | `/notebooks/{id}/usage` | Retrieve aggregated prompt/completion tokens, USD cost, cache hits & avg TTFT | Bearer |
+| `GET` | `/metrics` | Expose Prometheus exposition metrics (protected when `METRICS_AUTH_TOKEN` is set) | Optional Bearer |
+| `GET` | `/health` | Gateway liveness probe | None |
+| `GET` | `/health/ready` | Gateway readiness probe verifying PostgreSQL and Redis connectivity | None |
 
 ---
 
@@ -498,6 +547,7 @@ Verifies Next.js 15 App Router compilation, static page generation, and strict T
 3. **SSRF Mitigation**: Custom `httpcore` network backend resolves and validates every IPv4/IPv6 address against RFC 1918, RFC 3927, RFC 6598, loopback, and cloud metadata before socket creation, connecting directly to the validated IP while preserving SNI and HTTP Host headers.
 4. **Prompt Injection Quarantine (`app/core/prompt_security.py`)**: Source context, map summaries, Studio reduce inputs, podcast rules, and chat history are sanitized against invisible Unicode controls, XML context breakouts, and chat-template tokens inside `<source_context>`, `<source>`, and `<source_document>` delimiters, verified continuously by `eval/red_team.py`.
 5. **Idempotent Ingestion**: Chords compute `content_hash = sha256(raw_bytes)` before chunking to detect duplicate uploads within the same notebook.
+6. **Observability & Container Supply-Chain Hygiene**: All HTTP/SSE/Celery/SQLAlchemy/S3/LLM/TTS spans carry correlated `trace_id`/`span_id`, `/metrics` enforces route template normalization against cardinality explosions, SLO breach alerts run continuously in Prometheus, and GHCR release builds undergo Trivy CVE scans plus Buildx SBOM & provenance attestation.
 
 ---
 
