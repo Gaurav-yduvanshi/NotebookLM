@@ -23,11 +23,11 @@ import os
 from typing import Any, Sequence
 
 import structlog
+from app.core.metrics import record_embedding_cache
+from app.models.orm import EmbeddingCache
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.models.orm import EmbeddingCache
 
 log = structlog.get_logger(__name__)
 
@@ -215,6 +215,8 @@ class EmbeddingBatcher:
 
         cache_hits = len(results_map)
         missing_pairs = [p for p in prepared_items if p[0] not in results_map]
+        record_embedding_cache("hit", cache_hits)
+        record_embedding_cache("miss", len(missing_pairs))
 
         log.info(
             "embedding_cache_lookup",

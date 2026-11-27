@@ -12,6 +12,8 @@ import os
 from typing import Any
 
 import boto3
+from app.core.metrics import instrument_celery_task
+from app.core.tracing import start_span
 from botocore.config import Config
 from PIL import Image
 
@@ -124,6 +126,7 @@ def _tesseract_blocks(image: Image.Image, page: int) -> list[Block]:
     autoretry_for=(Exception,),
     retry_backoff=True,
 )
+@instrument_celery_task("ocr_page_batch", "ingest_ocr_gpu")
 def ocr_page_batch(
     self: Any,
     source_id: str,
@@ -151,23 +154,35 @@ def ocr_page_batch(
     use_gpu = os.getenv("PADDLE_USE_GPU", "0") == "1"
     blocks: list[Block] = []
 
-    for page, image_key in zip(pages, image_keys, strict=True):
-        image_bytes = s3.get_object(Bucket=bucket, Key=image_key)["Body"].read()
-        with Image.open(io.BytesIO(image_bytes)) as source_image:
-            image = source_image.convert("RGB")
-        try:
-            page_blocks = _paddle_blocks(image, page, use_gpu)
-        except Exception:
-            log.warning(
-                "PaddleOCR failed; using Tesseract",
-                extra={"source_id": source_id, "page": page},
-                exc_info=True,
-            )
-            page_blocks = _tesseract_blocks(image, page)
-        else:
-            if not page_blocks:
+    with start_span(
+        "ocr.page_batch",
+        tracer_name="notebook_clone.ocr",
+        attributes={
+            "source.id": source_id,
+            "ocr.batch_idx": batch_idx,
+            "ocr.page_count": len(pages),
+            "ocr.gpu": use_gpu,
+        },
+    ) as span:
+        for page, image_key in zip(pages, image_keys, strict=True):
+            image_bytes = s3.get_object(Bucket=bucket, Key=image_key)["Body"].read()
+            with Image.open(io.BytesIO(image_bytes)) as source_image:
+                image = source_image.convert("RGB")
+            try:
+                page_blocks = _paddle_blocks(image, page, use_gpu)
+            except Exception:
+                log.warning(
+                    "PaddleOCR failed; using Tesseract",
+                    extra={"source_id": source_id, "page": page},
+                    exc_info=True,
+                )
                 page_blocks = _tesseract_blocks(image, page)
-        blocks.extend(page_blocks)
+            else:
+                if not page_blocks:
+                    page_blocks = _tesseract_blocks(image, page)
+            blocks.extend(page_blocks)
+        if span is not None:
+            span.set_attribute("ocr.blocks", len(blocks))
 
     blocks.sort(key=lambda block: (block.page or 0, (block.bbox or (0, 0, 0, 0))[1]))
     scratch_key = f"scratch:{source_id}:ocr:{batch_idx}"

@@ -145,6 +145,7 @@ class TestAuthAndTokenForgeryMatrix:
             ("GET", f"/sources/{rand_id}/events"),
             ("POST", f"/notebooks/{rand_id}/chat"),
             ("GET", f"/notebooks/{rand_id}/messages"),
+            ("GET", f"/notebooks/{rand_id}/usage"),
             ("POST", f"/notebooks/{rand_id}/artifacts"),
             ("GET", f"/notebooks/{rand_id}/artifacts"),
             ("GET", "/artifacts/tts-models"),
@@ -341,9 +342,12 @@ class TestCrossTenantResourceIsolation:
         assert msg_bola.status_code == 200
         assert msg_bola.json() == []
 
-        # 4. User B queries User A's notebook messages directly -> 404
+        # 4. User B queries User A's notebook messages or usage directly -> 404
         assert (
             await client.get(f"/notebooks/{nb_a}/messages", headers=user_b_headers)
+        ).status_code == 404
+        assert (
+            await client.get(f"/notebooks/{nb_a}/usage", headers=user_b_headers)
         ).status_code == 404
 
         # 5. User B passes User A's source_id inside User B's own notebook artifact -> 400

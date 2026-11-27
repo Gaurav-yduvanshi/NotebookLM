@@ -27,6 +27,7 @@ import os
 import random
 import struct
 import threading
+import time
 import wave
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -34,9 +35,12 @@ from typing import Any, Literal, Protocol
 
 import httpx
 import structlog
+from opentelemetry.trace import SpanKind
 from pydantic import BaseModel, Field
 
 from app.core.config import Settings, settings
+from app.core.metrics import observe_tts_synthesis, record_tts_turn
+from app.core.tracing import start_span
 from app.studio.podcast import DialogueTurn, ProsodyHint
 
 TTSProviderName = Literal["kokoro", "openai", "edge", "nvidia", "mock"]
@@ -768,35 +772,49 @@ class ConcurrentTTSSynthesizer:
         prosody: ProsodyHint | None,
     ) -> tuple[bytes, Literal["wav", "mp3"]]:
         last_exc: Exception | None = None
-        for attempt in range(self.max_retries_per_turn + 1):
-            try:
-                return await self.provider.synthesize(
-                    text,
-                    voice=voice,
-                    speed=speed,
-                    prosody=prosody,
-                )
-            except Exception as exc:
-                last_exc = exc
-                if attempt >= self.max_retries_per_turn:
-                    break
-                backoff = self.retry_base_seconds * (2**attempt) + random.uniform(0.0, 0.15)
-                log.warning(
-                    "tts_turn_retry",
-                    provider=self.provider.name,
-                    turn_index=turn_index,
-                    attempt=attempt + 1,
-                    backoff_sec=round(backoff, 3),
-                    error=str(exc),
-                )
-                if backoff > 0:
-                    await asyncio.sleep(backoff)
+        with start_span(
+            "tts.synthesize_turn",
+            tracer_name="notebook_clone.tts",
+            kind=SpanKind.CLIENT,
+            attributes={
+                "tts.provider": self.provider.name,
+                "tts.turn_index": turn_index,
+                "tts.voice": voice,
+            },
+        ):
+            for attempt in range(self.max_retries_per_turn + 1):
+                try:
+                    audio_data = await self.provider.synthesize(
+                        text,
+                        voice=voice,
+                        speed=speed,
+                        prosody=prosody,
+                    )
+                    record_tts_turn(self.provider.name, "ok")
+                    return audio_data
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt >= self.max_retries_per_turn:
+                        record_tts_turn(self.provider.name, "error")
+                        break
+                    record_tts_turn(self.provider.name, "retry")
+                    backoff = self.retry_base_seconds * (2**attempt) + random.uniform(0.0, 0.15)
+                    log.warning(
+                        "tts_turn_retry",
+                        provider=self.provider.name,
+                        turn_index=turn_index,
+                        attempt=attempt + 1,
+                        backoff_sec=round(backoff, 3),
+                        error=str(exc),
+                    )
+                    if backoff > 0:
+                        await asyncio.sleep(backoff)
 
-        assert last_exc is not None
-        raise RuntimeError(
-            f"TTS synthesis failed for turn {turn_index} after "
-            f"{self.max_retries_per_turn + 1} attempts: {last_exc}"
-        ) from last_exc
+            assert last_exc is not None
+            raise RuntimeError(
+                f"TTS synthesis failed for turn {turn_index} after "
+                f"{self.max_retries_per_turn + 1} attempts: {last_exc}"
+            ) from last_exc
 
     async def synthesize_script(self, turns: Sequence[DialogueTurn]) -> list[TTSAudioClip]:
         """Synthesize all dialogue turns concurrently via asyncio.Semaphore(5)."""
@@ -828,8 +846,34 @@ class ConcurrentTTSSynthesizer:
                     audio_format=fmt,
                 )
 
-        clips = await asyncio.gather(*(_synth_one(t) for t in turns))
-        ordered = sorted(clips, key=lambda c: c.turn_index)
+        runtime_device = getattr(self.provider, "runtime_device", "unknown")
+        synth_start = time.perf_counter()
+        with start_span(
+            "tts.synthesize_script",
+            tracer_name="notebook_clone.tts",
+            attributes={
+                "tts.provider": self.provider.name,
+                "tts.runtime_device": runtime_device,
+                "tts.turns": len(turns),
+            },
+        ):
+            try:
+                clips = await asyncio.gather(*(_synth_one(t) for t in turns))
+            except Exception:
+                observe_tts_synthesis(
+                    self.provider.name,
+                    runtime_device,
+                    status="error",
+                    duration_seconds=time.perf_counter() - synth_start,
+                )
+                raise
+            ordered = sorted(clips, key=lambda c: c.turn_index)
+            observe_tts_synthesis(
+                self.provider.name,
+                runtime_device,
+                status="ok",
+                duration_seconds=time.perf_counter() - synth_start,
+            )
         log.info(
             "tts_synthesis.complete",
             provider=self.provider.name,

@@ -1,0 +1,60 @@
+groups:
+  - name: notebooklm_slo_alerts
+    rules:
+      - alert: HighApi5xxErrorRate
+        expr: |
+          (
+            sum(rate(notebook_http_requests_total{status_code=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(notebook_http_requests_total[5m])), 1e-6)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "FastAPI 5xx error rate exceeds 5%"
+          description: "More than 5% of HTTP requests returned 5xx over the last 5 minutes."
+
+      - alert: RagRetrievalLatencyBreach
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(notebook_rag_stage_duration_seconds_bucket{stage="retrieve"}[5m])) by (le)
+          ) > 0.4
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RAG retrieval p95 latency > 400ms"
+          description: "Hybrid HNSW + BM25 retrieval exceeded the 400ms p95 target."
+
+      - alert: RagTtftSlaBreach
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(notebook_rag_stage_duration_seconds_bucket{stage="ttft"}[5m])) by (le)
+          ) > 2.0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RAG TTFT p95 latency > 2.0s"
+          description: "End-to-end streaming Time-to-First-Token exceeded 2.0s."
+
+      - alert: CeleryTaskFailureBurst
+        expr: increase(notebook_celery_tasks_total{status="error"}[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Celery background task failures detected"
+          description: "One or more ingestion/OCR/Studio Celery tasks raised unhandled errors."
+
+      - alert: RateLimitBackendErrors
+        expr: increase(notebook_rate_limit_decisions_total{decision="fail_open_error"}[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis rate-limiter fail-open triggered"
+          description: "Rate limiter fell back to fail-open mode due to Redis connectivity errors."

@@ -10,10 +10,15 @@ Two worker tiers:
 from __future__ import annotations
 
 import os
+
 from celery import Celery
+
+from worker.telemetry import register_celery_telemetry
 
 BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/1")
 RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", "redis://localhost:6379/2")
+
+register_celery_telemetry()
 
 app = Celery(
     "notebook_clone",

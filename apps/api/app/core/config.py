@@ -148,10 +148,15 @@ class Settings(BaseSettings):
     RATE_LIMIT_ARTIFACT_CAPACITY: int = Field(default=10, ge=1)
     RATE_LIMIT_ARTIFACT_WINDOW_SECONDS: int = Field(default=60, ge=1)
 
-    # ── Observability: Prometheus Metrics (Day 24) ───────────────────────────
+    # ── Observability: Prometheus Metrics & OpenTelemetry (Day 24) ───────────
     PROMETHEUS_ENABLED: bool = True
     METRICS_AUTH_TOKEN: str = ""
     CELERY_METRICS_PORT: int = Field(default=0, ge=0, le=65535)
+    OTEL_ENABLED: bool = True
+    OTEL_SERVICE_NAME: str = "notebook-api"
+    OTEL_EXPORTER_TYPE: Literal["otlp", "console", "none"] = "none"
+    OTEL_EXPORTER_OTLP_ENDPOINT: str = "http://localhost:4318/v1/traces"
+    OTEL_TRACES_SAMPLER_RATIO: float = Field(default=1.0, ge=0.0, le=1.0)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

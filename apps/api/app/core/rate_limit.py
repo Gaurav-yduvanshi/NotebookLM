@@ -30,6 +30,7 @@ from fastapi import Depends, HTTPException, Request, status
 
 from app.core.config import Settings, settings
 from app.core.deps import get_current_user
+from app.core.metrics import record_rate_limit_decision
 from app.models.orm import User
 
 log = structlog.get_logger(__name__)
@@ -400,12 +401,17 @@ class RateLimiter:
 
         key = self.build_key(policy.name, subject)
         try:
-            return await self.backend.consume(
+            decision = await self.backend.consume(
                 key,
                 capacity=policy.capacity,
                 refill_rate=policy.refill_rate,
                 cost=policy.cost,
             )
+            record_rate_limit_decision(
+                policy.name,
+                "allowed" if decision.allowed else "rejected",
+            )
+            return decision
         except Exception as exc:
             log.warning(
                 "rate_limit.backend_error",
@@ -415,6 +421,7 @@ class RateLimiter:
                 error=str(exc),
             )
             if self.fail_open:
+                record_rate_limit_decision(policy.name, "fail_open_error")
                 return RateLimitDecision(
                     allowed=True,
                     limit=policy.capacity,
@@ -422,6 +429,7 @@ class RateLimiter:
                     retry_after_seconds=0.0,
                     reset_after_seconds=0.0,
                 )
+            record_rate_limit_decision(policy.name, "backend_error")
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Rate limiting backend temporarily unavailable",

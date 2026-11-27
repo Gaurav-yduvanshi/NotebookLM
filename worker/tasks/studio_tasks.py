@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 import uuid
 from collections.abc import Callable, Coroutine
 from typing import Any
@@ -19,6 +20,8 @@ from typing import Any
 import boto3
 import structlog
 from app.core.config import settings
+from app.core.metrics import instrument_celery_task, record_studio_artifact
+from app.core.tracing import start_span
 from app.db.session import AsyncSessionLocal
 from app.models.orm import Artifact, ParentChunk, Source
 from app.studio.audio_mixer import AudioMixer, WpmCalibrator
@@ -206,12 +209,17 @@ async def _generate_audio_artifact(
             target_lufs=settings.PODCAST_TARGET_LUFS,
             crossfade_ms=settings.PODCAST_CROSSFADE_MS,
         )
-        mixed = await asyncio.to_thread(
-            mixer.mix_and_normalize,
-            podcast.script,
-            clips,
-            target_duration_seconds=podcast.target_duration_seconds,
-        )
+        with start_span(
+            "studio.audio.mix",
+            tracer_name="notebook_clone.studio",
+            attributes={"artifact.id": str(artifact.id), "studio.turns": len(podcast.script)},
+        ):
+            mixed = await asyncio.to_thread(
+                mixer.mix_and_normalize,
+                podcast.script,
+                clips,
+                target_duration_seconds=podcast.target_duration_seconds,
+            )
 
         audio_key = f"podcasts/{artifact.notebook_id}/{artifact.id}.mp3"
         uploader = audio_uploader or (lambda k, b: upload_audio_to_s3(k, b))
@@ -267,6 +275,7 @@ async def _generate_artifact_with_session(
         return None
 
     # 2. Transition to running
+    t_art_start = time.perf_counter()
     artifact.status = "running"
     await session.commit()
     await session.refresh(artifact)
@@ -284,6 +293,7 @@ async def _generate_artifact_with_session(
             artifact.status = "failed"
             artifact.error = "No valid sources found for artifact generation"
             await session.commit()
+            record_studio_artifact(kind, "failed", time.perf_counter() - t_art_start)
             return None
 
         # 4. Check for missing map_summary and generate on-the-fly if needed
@@ -307,47 +317,57 @@ async def _generate_artifact_with_session(
                 await session.commit()
 
         # 5. Execute reducer / podcast pipeline
-        if kind == "summary":
-            reducer = ExecutiveSummaryReducer(gateway=gateway)
-            result = await reducer.reduce(sources)
-            artifact.content = result.model_dump()
-            artifact.status = "ready"
-            artifact.error = None
-        elif kind == "faq":
-            faq_reducer = FAQReducer(gateway=gateway)
-            faq_result = await faq_reducer.reduce(sources)
-            artifact.content = faq_result.model_dump()
-            artifact.status = "ready"
-            artifact.error = None
-        elif kind == "study_guide":
-            study_guide_reducer = StudyGuideReducer(gateway=gateway)
-            guide_result = await study_guide_reducer.reduce(sources)
-            artifact.content = guide_result.model_dump()
-            artifact.status = "ready"
-            artifact.error = None
-        elif kind == "timeline":
-            timeline_reducer = TimelineReducer(gateway=gateway)
-            timeline_result = await timeline_reducer.reduce(sources)
-            artifact.content = timeline_result.model_dump()
-            artifact.status = "ready"
-            artifact.error = None
-        elif kind == "audio":
-            await _generate_audio_artifact(
-                session=session,
-                artifact=artifact,
-                sources=sources,
-                source_uuids=source_uuids,
-                gateway=gateway,
-                options=options,
-                tts_provider_override=tts_provider_override,
-                audio_uploader=audio_uploader,
-            )
-        else:
-            artifact.status = "failed"
-            artifact.error = f"Unsupported artifact kind: '{kind}'."
+        with start_span(
+            "studio.artifact.generate",
+            tracer_name="notebook_clone.studio",
+            attributes={
+                "artifact.id": artifact_id,
+                "artifact.kind": kind,
+                "studio.source_count": len(sources),
+            },
+        ):
+            if kind == "summary":
+                reducer = ExecutiveSummaryReducer(gateway=gateway)
+                result = await reducer.reduce(sources)
+                artifact.content = result.model_dump()
+                artifact.status = "ready"
+                artifact.error = None
+            elif kind == "faq":
+                faq_reducer = FAQReducer(gateway=gateway)
+                faq_result = await faq_reducer.reduce(sources)
+                artifact.content = faq_result.model_dump()
+                artifact.status = "ready"
+                artifact.error = None
+            elif kind == "study_guide":
+                study_guide_reducer = StudyGuideReducer(gateway=gateway)
+                guide_result = await study_guide_reducer.reduce(sources)
+                artifact.content = guide_result.model_dump()
+                artifact.status = "ready"
+                artifact.error = None
+            elif kind == "timeline":
+                timeline_reducer = TimelineReducer(gateway=gateway)
+                timeline_result = await timeline_reducer.reduce(sources)
+                artifact.content = timeline_result.model_dump()
+                artifact.status = "ready"
+                artifact.error = None
+            elif kind == "audio":
+                await _generate_audio_artifact(
+                    session=session,
+                    artifact=artifact,
+                    sources=sources,
+                    source_uuids=source_uuids,
+                    gateway=gateway,
+                    options=options,
+                    tts_provider_override=tts_provider_override,
+                    audio_uploader=audio_uploader,
+                )
+            else:
+                artifact.status = "failed"
+                artifact.error = f"Unsupported artifact kind: '{kind}'."
 
         await session.commit()
         await session.refresh(artifact)
+        record_studio_artifact(kind, artifact.status, time.perf_counter() - t_art_start)
         log.info(
             "generate_studio_artifact.completed",
             artifact_id=artifact_id,
@@ -357,6 +377,7 @@ async def _generate_artifact_with_session(
         return artifact.content
 
     except Exception as exc:
+        record_studio_artifact(kind, "failed", time.perf_counter() - t_art_start)
         log.error(
             "generate_studio_artifact.failed",
             artifact_id=artifact_id,
@@ -422,6 +443,7 @@ async def _async_generate_studio_artifact(
     max_retries=2,
     name="worker.tasks.studio_tasks.generate_studio_artifact",
 )
+@instrument_celery_task("generate_studio_artifact", "studio_tts")
 def generate_studio_artifact(
     self: Any,
     artifact_id: str,
@@ -464,6 +486,7 @@ def generate_studio_artifact(
     max_retries=2,
     name="worker.tasks.studio_tasks.generate_audio_overview",
 )
+@instrument_celery_task("generate_audio_overview", "studio_tts")
 def generate_audio_overview(
     self: Any,
     artifact_id: str,

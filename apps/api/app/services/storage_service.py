@@ -6,13 +6,16 @@ S3 / MinIO storage service for presigned upload/download URLs and object managem
 from __future__ import annotations
 
 from typing import Any
+
 import boto3
+import structlog
 from botocore.client import BaseClient
 from botocore.config import Config
 from botocore.exceptions import ClientError
-import structlog
+from opentelemetry.trace import SpanKind
 
 from app.core.config import settings
+from app.core.tracing import start_span
 
 log = structlog.get_logger(__name__)
 
@@ -110,13 +113,22 @@ class StorageService:
     ) -> str:
         """Upload raw bytes (e.g., synthesized podcast MP3) to S3/MinIO."""
         bucket_name = bucket or settings.S3_BUCKET_UPLOADS
-        self.ensure_bucket_exists(bucket=bucket_name)
-        self.client.put_object(
-            Bucket=bucket_name,
-            Key=key,
-            Body=data,
-            ContentType=content_type,
-        )
+        with start_span(
+            "s3.put_object",
+            kind=SpanKind.CLIENT,
+            attributes={
+                "s3.bucket": bucket_name,
+                "s3.key": key,
+                "s3.size_bytes": len(data),
+            },
+        ):
+            self.ensure_bucket_exists(bucket=bucket_name)
+            self.client.put_object(
+                Bucket=bucket_name,
+                Key=key,
+                Body=data,
+                ContentType=content_type,
+            )
         log.info(
             "s3_object_uploaded",
             bucket=bucket_name,
@@ -130,7 +142,12 @@ class StorageService:
         """Delete an object from S3."""
         bucket_name = bucket or settings.S3_BUCKET_UPLOADS
         try:
-            self.client.delete_object(Bucket=bucket_name, Key=key)
+            with start_span(
+                "s3.delete_object",
+                kind=SpanKind.CLIENT,
+                attributes={"s3.bucket": bucket_name, "s3.key": key},
+            ):
+                self.client.delete_object(Bucket=bucket_name, Key=key)
             log.info("s3_object_deleted", bucket=bucket_name, key=key)
             return True
         except Exception as exc:

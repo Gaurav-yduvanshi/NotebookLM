@@ -228,15 +228,13 @@ def extract_trace_context(headers: Mapping[str, Any] | None) -> Context:
     return _PROPAGATOR.extract(carrier=carrier)
 
 
-def inject_trace_headers(headers: Mapping[str, Any] | None = None) -> dict[str, str]:
+def inject_trace_headers(headers: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Inject active W3C traceparent/tracestate headers into an outbound carrier dict."""
-    carrier: dict[str, str] = {}
-    if headers:
-        for key, val in headers.items():
-            if isinstance(key, str) and val is not None:
-                carrier[key] = str(val)
+    carrier: dict[str, Any] = dict(headers) if headers else {}
     if settings.OTEL_ENABLED:
-        _PROPAGATOR.inject(carrier=carrier)
+        trace_headers: dict[str, str] = {}
+        _PROPAGATOR.inject(carrier=trace_headers)
+        carrier.update(trace_headers)
     return carrier
 
 
