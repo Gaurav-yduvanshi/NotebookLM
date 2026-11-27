@@ -148,6 +148,11 @@ class Settings(BaseSettings):
     RATE_LIMIT_ARTIFACT_CAPACITY: int = Field(default=10, ge=1)
     RATE_LIMIT_ARTIFACT_WINDOW_SECONDS: int = Field(default=60, ge=1)
 
+    # ── Observability: Prometheus Metrics (Day 24) ───────────────────────────
+    PROMETHEUS_ENABLED: bool = True
+    METRICS_AUTH_TOKEN: str = ""
+    CELERY_METRICS_PORT: int = Field(default=0, ge=0, le=65535)
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def is_production(self) -> bool:
