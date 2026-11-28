@@ -10,7 +10,7 @@
 [![pgvector](https://img.shields.io/badge/pgvector-0.8-blue)](https://github.com/pgvector/pgvector)
 [![Celery 5](https://img.shields.io/badge/Celery-5.4-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
 [![Redis 7](https://img.shields.io/badge/Redis-7.2-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![Tests](https://img.shields.io/badge/Tests-376%20Total-brightgreen)](./README.md)
+[![Tests](https://img.shields.io/badge/Tests-388%20Total-brightgreen)](./README.md)
 
 A production-grade, open-source enterprise clone of **Google NotebookLM**. Features multi-format document and media ingestion (PDF, DOCX, PPTX, Web, YouTube transcripts, Audio recordings), socket-level SSRF protection with DNS pinning, atomic Redis token-bucket rate limiters, strict cross-tenant isolation, hardened XML/template prompt-injection quarantine with automated red-teaming (`eval/red_team.py`), two-stage Celery chord orchestration, precomputed ~400-token `map_summary` generation for Studio Map-Reduce artifact synthesis, hybrid retrieval (ParadeDB BM25 + pgvector HNSW fused via Reciprocal Rank Fusion), cross-encoder reranking, version-aware Redis query caching, sentence-level streaming citation verification, a reactive multi-format viewer with character-span highlighting and media playback seeking, a two-host **Podcast Studio** (Kokoro-82M CPU/CUDA GPU + cloud TTS engines, FFmpeg `-16 LUFS` mixing, Chat-to-Audio commands, and a 60fps synchronized transcript player), and an automated **120-pair multilingual & unanswerable RAG evaluation harness** (`eval/run_eval.py`, $\ge 85\%$ faithfulness CI gate).
 
@@ -119,7 +119,7 @@ A production-grade, open-source enterprise clone of **Google NotebookLM**. Featu
 | | **Day 22** | `eval/run_eval.py` & `eval/metrics.py` benchmark harness (Recall@K, MRR, Citation Precision, $\ge 85\%$ Claim Faithfulness CI gate) | ✅ Complete |
 | | **Day 23** | Atomic Redis token-bucket rate limiters, cross-tenant isolation suite, shared XML/template prompt quarantine & red-team harness (`eval/red_team.py`) | ✅ Complete |
 | | **Day 24** | Prometheus metrics (`/metrics`, 5 SLO alert rules), W3C OpenTelemetry distributed tracing, `GET /notebooks/{id}/usage`, hardened Dockerfiles & GitHub Actions CI/CD | ✅ Complete |
-| | **Day 25** | End-to-end smoke tests, latency SLA verification (TTFT $< 2.0\text{ s}$, retrieval $< 400\text{ ms}$), and release runbooks | ⏳ Upcoming |
+| | **Day 25** | End-to-end smoke tests (`eval/smoke_test.py`), latency SLA verification (`eval/latency_bench.py`: retrieval `< 400 ms`, TTFT `< 2.0 s`), startup warmup, and release/DR/incident runbooks | ✅ Complete |
 
 ---
 
@@ -268,6 +268,30 @@ User selects sources & clicks a Studio reducer card (Summary, FAQ, Study Guide, 
 
 ---
 
+## Release Readiness, Latency SLAs & Operations Runbooks (Day 25)
+
+- **Startup Warmup & Low-Latency RAG Pipeline (`apps/api/app/main.py`, `embeddings.py`, `reranker.py`, `chat_service.py`):**
+  - `RAG_WARMUP_ON_STARTUP=true` pre-loads `BAAI/bge-m3`, the cross-encoder reranker, and `tiktoken` `cl100k_base` BPE tables off the event loop with dummy forward passes during API startup (eliminating first-query cold-start spikes).
+  - `QueryEmbeddingProvider.aget_query_embedding_optional()` offloads CPU dense query encoding via `asyncio.to_thread()` with `torch.inference_mode()` and adaptive CPU thread sizing (`min(8, cpu_count // 2)`).
+  - CPU Compose defaults configure `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (`RERANKER_BATCH_SIZE=8`, `RERANKER_MAX_LENGTH=256`, `RERANKER_CANDIDATE_LIMIT=6`) and `NVIDIA_CHAT_ENABLE_THINKING=false` for immediate visible SSE token streaming (while preserving `BAAI/bge-reranker-v2-m3` for GPU/Cohere and `NVIDIA_ENABLE_THINKING=true` for offline synthesis).
+- **Verified Live Latency SLAs (`eval/latency_bench.py --backend live-api`, 8 multilingual queries + warmup):**
+
+| Stage / Metric | Observed Mean | Observed p50 | Observed p95 | Target SLA |
+|---|---:|---:|---:|---|
+| **Hybrid Retrieval** (`bge-m3` + ParadeDB HNSW/BM25 + RRF) | `211.2 ms` | `207.5 ms` | **`238.3 ms`** | `< 400 ms` ✅ |
+| **Cross-Encoder Rerank** (`mmarco-mMiniLMv2-L12-H384-v1` CPU) | `244.5 ms` | `256.0 ms` | `271.4 ms` | — |
+| **Server Streaming TTFT** | `1,248.9 ms` | `1,128.0 ms` | **`1,799.3 ms`** | `< 2,000 ms` ✅ |
+| **Client-Observed SSE TTFT** | `1,283.2 ms` | `1,162.2 ms` | **`1,833.4 ms`** | `< 2,000 ms` ✅ |
+| **Redis Query Cache Hit TTFT** | — | — | **`35.5 ms`** | Sub-100ms ✅ |
+
+- **8-Stage End-to-End Smoke Suite (`eval/smoke_test.py`):** Exercises health/readiness/web/Prometheus probes, auth + rate-limit headers, cross-tenant isolation, MinIO presigned PUT/GET + Celery two-stage ingestion, grounded SSE chat + verified citation + latency SLA bounds, Redis query cache hit + unanswerable refusal, `/notebooks/{id}/usage` + Studio artifact synthesis, and cascade teardown across both `--mode local` (offline ASGI) and `--mode live` (Docker Compose).
+- **Production Operations & Disaster Recovery Runbooks:**
+  - [`docs/runbooks/release-checklist.md`](./docs/runbooks/release-checklist.md) — Pre-release gates (`make release-check`, `make verify-containers`, `make smoke-live`, `make latency-bench`), semantic `vX.Y.Z` GHCR + SBOM + Trivy workflow, `docker-compose.prod.yml` rollout, Alembic migrations, and rollback steps.
+  - [`docs/runbooks/disaster-recovery.md`](./docs/runbooks/disaster-recovery.md) — ParadeDB `pg_dump -Fc` backup (`scripts/backup_db.sh`) & `pg_restore` + HNSW/BM25 `REINDEX`, Redis recovery, and orphaned MinIO/S3 reconciliation (`scripts/reconcile_s3_orphans.py` with 6h grace window and safe `--dry-run` default).
+  - [`docs/runbooks/incident-response.md`](./docs/runbooks/incident-response.md) — Triage & remediation playbooks mapped 1-to-1 to all 5 Prometheus SLO rules in `infra/prometheus/alerts.yml` plus Jaeger (`:16686`) / `X-Trace-Id` correlation.
+
+---
+
 ## Multi-Format Ingestion & Viewer Matrix
 
 Every document and media parser outputs ordered sequences of normalized `Block` objects with lossless locator annotations:
@@ -360,9 +384,33 @@ curl -f http://localhost:8000/health/ready
 
 ## Running the Automated Test Suite
 
-The repository defines **376 automated tests** across the API Gateway (`222`), Celery Worker Suite (`119`), Evaluation & Red-Team/CI Suite (`21`), and Web Frontend (`14`).
+The repository defines **388 automated tests** across the API Gateway (`222`), Celery Worker Suite (`119`), Evaluation, Security & Release Suite (`33`), and Web Frontend (`14`).
 
-### 1. Run Day 24 Observability, Usage & CI Pipeline Validation
+### 1. Run Day 25 End-to-End Smoke, Latency SLA & Release Verification
+```bash
+cd notebook-clone
+
+# 1. Offline smoke & latency-bench tests + runbook/DR script unit tests
+make smoke-test
+FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest eval/tests/test_runbooks_and_scripts.py -v
+
+# 2. Full offline pre-release gate (pytest + dataset grounding + 120-pair RAG eval + 16-case red-team)
+make release-check
+
+# 3. Live Docker Compose verification (requires stack up via `make up-observability`)
+make smoke-live
+make latency-bench
+
+# 4. Disaster Recovery & S3 orphan reconciliation verification
+./scripts/backup_db.sh --verify
+DATABASE_URL="postgresql+asyncpg://postgres:secretpassword@localhost:5432/notebooklm" \
+  S3_ENDPOINT_URL="http://localhost:9000" \
+  S3_ACCESS_KEY_ID="minioadmin" \
+  S3_SECRET_ACCESS_KEY="minioadmin123" \
+  .venv/bin/python scripts/reconcile_s3_orphans.py --dry-run
+```
+
+### 2. Run Day 24 Observability, Usage & CI Pipeline Validation
 ```bash
 cd notebook-clone
 # Run Day 24 observability & CI suite (16 tests: Prometheus /metrics, OTel tracing, Celery propagation, GET /usage, CI YAML checks)
@@ -382,7 +430,7 @@ cd .. && make verify-containers
 make up-observability
 ```
 
-### 2. Run Day 23 Security, Rate-Limiter, Cross-Tenant & Red-Team Suites
+### 3. Run Day 23 Security, Rate-Limiter, Cross-Tenant & Red-Team Suites
 ```bash
 cd notebook-clone
 # Run Day 23 security suite (47 tests: rate limiter, cross-tenant, prompt-injection red-team, auth/JWT)
@@ -397,7 +445,7 @@ make redteam
 ```
 *(Verifies atomic Redis `TOKEN_BUCKET_LUA` burst/refill, `X-RateLimit-*` + `Retry-After` headers, `X-Forwarded-For` anti-spoofing, JWT `alg=none`/forgery rejection, cross-tenant BOLA/IDOR isolation across CRUD/SSE/S3/Redis/RAG/Studio, and `100.0%` prompt-injection quarantine compliance.)*
 
-### 3. Run Full API, Worker & Eval Suite
+### 4. Run Full API, Worker & Eval Suite
 ```bash
 cd notebook-clone
 # If your local .env overrides LLM_MODEL, pass the default config model when running test_llm_gateway.py
@@ -405,7 +453,7 @@ FAST_EMBEDDING_FALLBACK=1 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b \
   make test
 ```
 
-### 4. Run Day 21–22 Evaluation Benchmark, CI Gate & Validation (`120` QA Pairs)
+### 5. Run Day 21–22 Evaluation Benchmark, CI Gate & Validation (`120` QA Pairs)
 ```bash
 cd notebook-clone
 # 1. Validate corpus SHA-256 checksums and chunk-level quote grounding
@@ -422,7 +470,7 @@ FAST_EMBEDDING_FALLBACK=1 .venv/bin/python -m pytest eval/tests -v
 ```
 Verifies SHA-256 corpus integrity across all 6 complex documents, stratified language/unanswerable coverage (`64 EN / 28 HI / 28 Mixed`, `25 Unanswerable`), **Recall@8 (`99.3%`)**, **MRR (`0.9596`)**, **Citation Precision (`87.7%`)**, **Claim Faithfulness (`100.0% >= 85%`)**, and **0 unanswerable hallucinations**.
 
-### 5. Run Day 19–20 Podcast, TTS, Chat Command & Query Cache Tests
+### 6. Run Day 19–20 Podcast, TTS, Chat Command & Query Cache Tests
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 .venv/bin/python -m pytest \
@@ -433,7 +481,7 @@ FAST_EMBEDDING_FALLBACK=1 .venv/bin/python -m pytest \
   apps/api/tests/test_chat_sse.py -v
 ```
 
-### 6. Verify Live Container CPU & GPU Audio Synthesis, Metrics & Rate Limiters
+### 7. Verify Live Container CPU & GPU Audio Synthesis, Metrics & Rate Limiters
 ```bash
 # Verified inside notebook-worker-io (Kokoro INT8 CPU) & notebook-worker-ml (CUDA 12 ORT)
 docker compose -f docker-compose.gpu.yml up -d
@@ -448,7 +496,7 @@ for i in $(seq 1 12); do
 done
 ```
 
-### 7. Run Worker Ingestion, Telemetry & Studio Reducer Tests (119 tests)
+### 8. Run Worker Ingestion, Telemetry & Studio Reducer Tests (119 tests)
 ```bash
 cd notebook-clone
 FAST_EMBEDDING_FALLBACK=1 .venv/bin/python -m pytest worker/tests -v
@@ -471,7 +519,7 @@ Tests verify:
 - Embedding batcher, cache hits, and deterministic vectors (`test_embedder.py`)
 - Redis Streams progress events (`test_events.py`)
 
-### 8. Run API Gateway, Observability, Security & RAG Cache Tests (222 tests)
+### 9. Run API Gateway, Observability, Security & RAG Cache Tests (222 tests)
 Tests verify:
 - Prometheus `/metrics` exposition, optional Bearer `METRICS_AUTH_TOKEN` enforcement, `resolve_route_template` cardinality safety, LLM/RAG/TTS/rate-limit/cache/prompt-security emission (`test_metrics.py`)
 - OpenTelemetry W3C `traceparent` propagation, `X-Trace-Id` response header, full HTTP -> RAG -> LLM SSE parent-child span hierarchy, structlog `trace_id`/`span_id` injection, and TTS script/turn spans (`test_tracing.py`)
@@ -491,14 +539,14 @@ Tests verify:
 - Hybrid RAG retrieval (HNSW + BM25 + RRF) and cross-encoder reranking (`test_retrieval.py`, `test_reranker.py`)
 - Streaming SSE chat, XML-delimited prompts, and citation verification (`test_chat_sse.py`, `test_citation_verifier.py`)
 
-### 8. Run Frontend Web Tests (14 tests) & Type Check
+### 10. Run Frontend Web Tests (14 tests) & Type Check
 ```bash
 cd notebook-clone/apps/web
 npx tsc --noEmit && npm test
 ```
 Verifies Streamdown citation AST plugin, Shiki syntax highlighting, KaTeX math rendering, 3-state citation badge lifecycle, and `findActiveTurnIndex` binary-search / `formatAudioTime` audio sync utilities.
 
-### 9. Build Frontend Web Application
+### 11. Build Frontend Web Application
 ```bash
 cd notebook-clone/apps/web
 npm run build
