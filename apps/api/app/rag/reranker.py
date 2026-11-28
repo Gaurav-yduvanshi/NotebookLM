@@ -193,7 +193,7 @@ class LocalCrossEncoderBackend:
             else:
                 device = self.device
             if device.startswith("cpu"):
-                torch.set_num_threads(max(1, min(4, (os.cpu_count() or 4) // 2)))
+                torch.set_num_threads(max(1, min(8, (os.cpu_count() or 4) // 2)))
             logger.info(
                 "loading_cross_encoder",
                 model=self.model_name,
@@ -226,11 +226,23 @@ class LocalCrossEncoderBackend:
     def active_backend_name(self) -> str:
         return "heuristic" if self._using_fallback else self.backend_name
 
+    def warmup(self) -> bool:
+        """Pre-load the local cross-encoder weights and run a warmup pass."""
+        model = self._get_model()
+        if model is None:
+            return False
+        try:
+            self._predict(model, [["warmup query", "warmup document passage"]], 1)
+        except Exception as exc:
+            logger.warning("cross_encoder_warmup_predict_failed", error=str(exc))
+            return False
+        return True
+
     @staticmethod
     def _predict(model: Any, pairs: list[list[str]], batch_size: int) -> list[float]:
         import torch
 
-        with _MODEL_INFERENCE_LOCK:
+        with _MODEL_INFERENCE_LOCK, torch.inference_mode():
             predictions = model.predict(
                 pairs,
                 batch_size=batch_size,

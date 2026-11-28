@@ -1,9 +1,11 @@
 """Query embedding provider for hybrid search vector retrieval."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import math
 import os
+from contextlib import nullcontext
 from typing import Any
 
 import structlog
@@ -48,7 +50,7 @@ class QueryEmbeddingProvider:
             import torch
             from sentence_transformers import SentenceTransformer  # type: ignore[import]
 
-            cpu_threads = max(1, min(4, (os.cpu_count() or 4) // 2))
+            cpu_threads = max(1, min(8, (os.cpu_count() or 4) // 2))
             torch.set_num_threads(cpu_threads)
             cache_folder = os.getenv("HF_HOME") or os.getenv("SENTENCE_TRANSFORMERS_HOME")
             log.info(
@@ -91,7 +93,13 @@ class QueryEmbeddingProvider:
                 f"Embedding model {self.model_id!r} is unavailable; vector search cannot run"
             )
         try:
-            raw_emb = model.encode(query, normalize_embeddings=True)
+            try:
+                import torch
+                inference_ctx: Any = torch.inference_mode()
+            except ImportError:
+                inference_ctx = nullcontext()
+            with inference_ctx:
+                raw_emb = model.encode(query, normalize_embeddings=True)
             vec = [float(v) for v in raw_emb]
         except Exception as exc:
             log.exception("query_model_encode_failed", model=self.model_id)
@@ -111,6 +119,22 @@ class QueryEmbeddingProvider:
             return self.get_query_embedding(query)
         except EmbeddingModelUnavailable:
             return None
+
+    async def aget_query_embedding_optional(self, query: str) -> list[float] | None:
+        """Offload CPU query embedding inference off the asyncio event loop."""
+        if not query.strip() or os.getenv("FAST_EMBEDDING_FALLBACK") == "1":
+            return self.get_query_embedding_optional(query)
+        return await asyncio.to_thread(self.get_query_embedding_optional, query)
+
+    def warmup(self) -> bool:
+        """Pre-load the query SentenceTransformer model and run a warmup pass."""
+        if os.getenv("FAST_EMBEDDING_FALLBACK") == "1":
+            return True
+        try:
+            vec = self.get_query_embedding("warmup query")
+            return len(vec) == self.dim
+        except EmbeddingModelUnavailable:
+            return False
 
     def _generate_deterministic_vector(self, text: str) -> list[float]:
         """Generate a deterministic 1024-d unit vector from text sha256."""

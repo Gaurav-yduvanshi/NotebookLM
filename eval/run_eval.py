@@ -1254,6 +1254,53 @@ def parse_sse_events(raw_body: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
+async def stream_sse_chat(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    headers: dict[str, str],
+    json_body: dict[str, Any],
+) -> tuple[list[tuple[str, dict[str, Any]]], float, float]:
+    """Stream an SSE chat request and measure client-observed TTFT and total wall time."""
+    t0 = time.perf_counter()
+    client_ttft_ms: float | None = None
+    events: list[tuple[str, dict[str, Any]]] = []
+    event_name = "message"
+    data_lines: list[str] = []
+
+    def _flush_event() -> None:
+        nonlocal event_name, data_lines, client_ttft_ms
+        if not data_lines:
+            return
+        payload_str = "\n".join(data_lines)
+        try:
+            parsed: dict[str, Any] = json.loads(payload_str)
+        except json.JSONDecodeError:
+            parsed = {"raw": payload_str}
+        if event_name == "token" and client_ttft_ms is None:
+            client_ttft_ms = (time.perf_counter() - t0) * 1000.0
+        events.append((event_name, parsed))
+        event_name = "message"
+        data_lines = []
+
+    async with client.stream("POST", url, headers=headers, json=json_body) as resp:
+        resp.raise_for_status()
+        async for line in resp.aiter_lines():
+            if not line.strip():
+                _flush_event()
+                continue
+            if line.startswith("event:"):
+                event_name = line.split(":", 1)[1].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line.split(":", 1)[1].strip())
+        _flush_event()
+
+    wall_ms = (time.perf_counter() - t0) * 1000.0
+    if client_ttft_ms is None:
+        client_ttft_ms = wall_ms
+    return events, client_ttft_ms, wall_ms
+
+
 class LiveAPIRAGEngine:
     """End-to-end HTTP + SSE evaluator against a live FastAPI + ParadeDB stack."""
 
@@ -1467,18 +1514,16 @@ class LiveAPIRAGEngine:
                         if ev_name == "stream_start":
                             conversation_id = payload.get("conversation_id")
 
-            t0 = time.perf_counter()
-            chat_resp = await active_client.post(
+            sse_events, client_ttft_ms, wall_ms = await stream_sse_chat(
+                active_client,
                 f"{self.api_base_url}/notebooks/{self.notebook_id}/chat",
                 headers=self._headers,
-                json={
+                json_body={
                     "question": case.question,
                     "conversation_id": conversation_id,
                     "source_ids": scoped_uuids,
                 },
             )
-            chat_resp.raise_for_status()
-            wall_ms = (time.perf_counter() - t0) * 1000.0
 
             tokens: list[str] = []
             citations: list[CitationRecord] = []
@@ -1486,7 +1531,7 @@ class LiveAPIRAGEngine:
             seen_chunks: set[str] = set()
             usage: dict[str, Any] = {}
 
-            for ev_name, payload in parse_sse_events(chat_resp.text):
+            for ev_name, payload in sse_events:
                 if ev_name == "token":
                     tokens.append(str(payload.get("text", "")))
                 elif ev_name == "citation_verify":
@@ -1547,7 +1592,7 @@ class LiveAPIRAGEngine:
                 refused=refused,
                 retrieval_ms=float(lat.get("retrieval", 0.0)),
                 rerank_ms=float(lat.get("rerank", 0.0)),
-                ttft_ms=float(lat.get("ttft", wall_ms)),
+                ttft_ms=float(lat.get("ttft", client_ttft_ms)),
                 total_ms=float(lat.get("total", wall_ms)),
                 cost_usd=float(usage.get("cost_usd", 0.0)),
             )
