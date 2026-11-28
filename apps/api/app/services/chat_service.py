@@ -11,6 +11,7 @@ Orchestrates streaming RAG conversations with:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -87,10 +88,18 @@ class ChatService:
         if llm_gateway is not None:
             self.llm_gateway = llm_gateway
         else:
+            gateway_config = settings
+            if (
+                settings.LLM_PROVIDER == "nvidia"
+                and settings.NVIDIA_CHAT_ENABLE_THINKING is not None
+            ):
+                gateway_config = settings.model_copy(
+                    update={"NVIDIA_ENABLE_THINKING": settings.NVIDIA_CHAT_ENABLE_THINKING}
+                )
             try:
-                self.llm_gateway = LLMGateway()
+                self.llm_gateway = LLMGateway(config=gateway_config)
             except ValueError:
-                self.llm_gateway = LLMGateway(provider="ollama")
+                self.llm_gateway = LLMGateway(provider="ollama", config=gateway_config)
 
         self.retriever = retriever or HybridRetriever()
         self.reranker = reranker or CrossEncoderReranker()
@@ -543,9 +552,16 @@ class ChatService:
                         tracer_name="notebook_clone.rag",
                         attributes={"embedding.model_id": self.embedding_provider.model_id},
                     ):
-                        query_embedding = self.embedding_provider.get_query_embedding_optional(
-                            rewritten_query
+                        aget_emb = getattr(
+                            self.embedding_provider, "aget_query_embedding_optional", None
                         )
+                        if callable(aget_emb):
+                            query_embedding = await aget_emb(rewritten_query)
+                        else:
+                            query_embedding = await asyncio.to_thread(
+                                self.embedding_provider.get_query_embedding_optional,
+                                rewritten_query,
+                            )
                     observe_rag_stage("embed_query", time.perf_counter() - t_emb_start)
                     if query_embedding is None:
                         retrieval_method = "bm25_fallback"
@@ -562,6 +578,7 @@ class ChatService:
                             query_embedding=query_embedding,
                             embedding_model_id=self.embedding_provider.model_id,
                             source_ids=ctx.source_ids,
+                            limit=settings.RERANKER_CANDIDATE_LIMIT,
                         )
                     )
             except Exception as exc:
