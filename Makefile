@@ -1,4 +1,4 @@
-.PHONY: help up up-cpu up-gpu up-observability down-observability build build-cpu build-gpu down logs ps test eval redteam security-test observability-test verify-containers
+.PHONY: help up up-cpu up-gpu up-observability down-observability build build-cpu build-gpu down logs ps test eval redteam security-test observability-test smoke-test smoke-live latency-bench release-check verify-containers
 
 help:
 	@echo "NotebookLM Clone - Service Management"
@@ -18,6 +18,10 @@ help:
 	@echo "  make redteam          - Run Day 23 prompt-injection red-team suite"
 	@echo "  make security-test    - Run Day 23 rate-limiter, cross-tenant, and red-team suites"
 	@echo "  make observability-test - Run Day 24 metrics, tracing, usage, and CI workflow tests"
+	@echo "  make smoke-test       - Run Day 25 offline smoke and latency-bench pytest suites"
+	@echo "  make smoke-live       - Run Day 25 8-stage end-to-end smoke test against live stack"
+	@echo "  make latency-bench    - Run Day 25 live latency SLA benchmark (retrieval < 400ms, TTFT < 2.0s)"
+	@echo "  make release-check    - Run full offline pre-release quality, eval, security, and smoke gates"
 	@echo "  make verify-containers  - Validate Compose configs and build production images"
 
 up: up-cpu
@@ -67,6 +71,21 @@ security-test:
 
 observability-test:
 	FAST_EMBEDDING_FALLBACK=1 $(PYTHON_BIN) -m pytest apps/api/tests/test_metrics.py apps/api/tests/test_tracing.py apps/api/tests/test_usage.py worker/tests/test_worker_telemetry.py eval/tests/test_ci_workflows.py -v
+
+smoke-test:
+	FAST_EMBEDDING_FALLBACK=1 $(PYTHON_BIN) -m pytest eval/tests/test_smoke.py eval/tests/test_latency_bench.py -v
+
+smoke-live:
+	$(PYTHON_BIN) -m eval.smoke_test --mode live
+
+latency-bench:
+	$(PYTHON_BIN) -m eval.latency_bench --backend live-api --queries 8 --warmup 1 --max-p95-retrieval-ms 400 --max-p95-ttft-ms 2000
+
+release-check:
+	FAST_EMBEDDING_FALLBACK=1 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b $(PYTHON_BIN) -m pytest worker/tests apps/api/tests eval/tests -m "not integration" -q
+	FAST_EMBEDDING_FALLBACK=1 $(PYTHON_BIN) -m eval.validate_dataset
+	FAST_EMBEDDING_FALLBACK=1 $(PYTHON_BIN) -m eval.run_eval --show-failures
+	FAST_EMBEDDING_FALLBACK=1 $(PYTHON_BIN) -m eval.red_team --show-cases
 
 verify-containers:
 	docker compose --profile observability config -q
