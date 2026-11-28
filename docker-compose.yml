@@ -33,6 +33,7 @@ volumes:
   minio_data:
   hf_cache:
   paddle_cache:
+  prometheus_data:
 
 services:
 
@@ -222,6 +223,14 @@ services:
       RATE_LIMIT_CHAT_WINDOW_SECONDS: ${RATE_LIMIT_CHAT_WINDOW_SECONDS:-60}
       RATE_LIMIT_ARTIFACT_CAPACITY: ${RATE_LIMIT_ARTIFACT_CAPACITY:-10}
       RATE_LIMIT_ARTIFACT_WINDOW_SECONDS: ${RATE_LIMIT_ARTIFACT_WINDOW_SECONDS:-60}
+      # Observability (Day 24)
+      PROMETHEUS_ENABLED: ${PROMETHEUS_ENABLED:-true}
+      METRICS_AUTH_TOKEN: ${METRICS_AUTH_TOKEN:-}
+      OTEL_ENABLED: ${OTEL_ENABLED:-true}
+      OTEL_SERVICE_NAME: notebook-api
+      OTEL_EXPORTER_TYPE: ${OTEL_EXPORTER_TYPE:-none}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318/v1/traces}
+      OTEL_TRACES_SAMPLER_RATIO: ${OTEL_TRACES_SAMPLER_RATIO:-1.0}
       # App
       APP_ENV: development
       LOG_LEVEL: INFO
@@ -294,6 +303,14 @@ services:
       NVIDIA_ENABLE_THINKING: ${NVIDIA_ENABLE_THINKING:-true}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
       YOUTUBE_PROXY: ${YOUTUBE_PROXY:-}
+      PROMETHEUS_ENABLED: ${PROMETHEUS_ENABLED:-true}
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus_multiproc
+      CELERY_METRICS_PORT: ${CELERY_METRICS_PORT_IO:-9101}
+      OTEL_ENABLED: ${OTEL_ENABLED:-true}
+      OTEL_SERVICE_NAME: notebook-worker-io
+      OTEL_EXPORTER_TYPE: ${OTEL_EXPORTER_TYPE:-none}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318/v1/traces}
+      OTEL_TRACES_SAMPLER_RATIO: ${OTEL_TRACES_SAMPLER_RATIO:-1.0}
       APP_ENV: development
       LOG_LEVEL: INFO
     command: celery -A worker.celery_app worker --loglevel=info --queues=ingest_io,studio_tts --concurrency=2 --max-tasks-per-child=200
@@ -365,6 +382,14 @@ services:
       NVIDIA_SEED: ${NVIDIA_SEED:-42}
       NVIDIA_ENABLE_THINKING: ${NVIDIA_ENABLE_THINKING:-true}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
+      PROMETHEUS_ENABLED: ${PROMETHEUS_ENABLED:-true}
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus_multiproc
+      CELERY_METRICS_PORT: ${CELERY_METRICS_PORT_ML:-9102}
+      OTEL_ENABLED: ${OTEL_ENABLED:-true}
+      OTEL_SERVICE_NAME: notebook-worker-ml
+      OTEL_EXPORTER_TYPE: ${OTEL_EXPORTER_TYPE:-none}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318/v1/traces}
+      OTEL_TRACES_SAMPLER_RATIO: ${OTEL_TRACES_SAMPLER_RATIO:-1.0}
       APP_ENV: development
       LOG_LEVEL: INFO
     volumes:
@@ -402,3 +427,47 @@ services:
       timeout: 10s
       retries: 5
       start_period: 30s
+
+  # ── Jaeger All-in-One (OTLP Traces UI — optional observability profile) ───
+  jaeger:
+    profiles: ["observability"]
+    image: jaegertracing/all-in-one:1.62.0
+    container_name: notebook-jaeger
+    restart: unless-stopped
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # Jaeger UI
+      - "4318:4318"     # OTLP HTTP receiver
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:16686/ >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ── Prometheus (Metrics & Alerting — optional observability profile) ────────
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v2.55.1
+    container_name: notebook-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/ready >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

@@ -15,6 +15,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.tracing import inject_trace_headers
 from app.models.orm import Notebook, Source
 from app.models.schemas import (
     ConfirmUploadResponse,
@@ -201,6 +202,7 @@ async def confirm_source_upload(
             "worker.tasks.ingestion_tasks.orchestrate_source_ingestion",
             args=[str(source.id)],
             queue="ingest_io",
+            headers=inject_trace_headers(),
         )
         log.info("ingestion_task_dispatched", source_id=str(source.id))
     except Exception as exc:

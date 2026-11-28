@@ -6,6 +6,8 @@ Notebook CRUD endpoints and notebook-scoped source upload operations.
 from __future__ import annotations
 
 import uuid
+from typing import Annotated
+
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +24,7 @@ from app.models.schemas import (
     SourceOut,
     UploadUrlRequest,
     UploadUrlResponse,
+    UsageOut,
 )
 from app.services.notebook_service import (
     create_user_notebook,
@@ -31,6 +34,7 @@ from app.services.notebook_service import (
     update_user_notebook,
 )
 from app.services.source_service import create_upload_url, list_notebook_sources
+from app.services.usage_service import get_notebook_usage
 
 log = structlog.get_logger(__name__)
 router = APIRouter()
@@ -169,4 +173,21 @@ async def list_sources(
         user_id=current_user.id,
     )
     return [SourceOut.model_validate(s) for s in sources]
+
+
+@router.get(
+    "/{id}/usage",
+    response_model=UsageOut,
+    summary="Aggregate token consumption, USD cost, cache hits, and TTFT for a notebook",
+)
+async def get_usage(
+    id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> UsageOut:
+    return await get_notebook_usage(
+        db=db,
+        notebook_id=id,
+        user_id=current_user.id,
+    )
 

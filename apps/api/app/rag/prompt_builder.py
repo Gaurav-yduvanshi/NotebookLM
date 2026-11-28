@@ -58,7 +58,10 @@ class PromptBuilder:
 
     def build_context_block(self, parent: ParentContext) -> str:
         """Format a single ParentContext block into an XML <source_context> tag."""
-        scan = inspect_prompt_injection_signals(f"{parent.source_title}\n{parent.text}")
+        scan = inspect_prompt_injection_signals(
+            f"{parent.source_title}\n{parent.text}",
+            surface="rag_context",
+        )
         if scan.detected:
             log.warning(
                 "prompt_security.source_injection_signal_quarantined",

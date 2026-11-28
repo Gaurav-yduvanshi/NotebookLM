@@ -27,6 +27,7 @@ import redis.asyncio as aioredis
 import structlog
 
 from app.core.config import settings
+from app.core.metrics import record_rag_cache
 
 log = structlog.get_logger(__name__)
 
@@ -151,9 +152,12 @@ class RedisQueryCache:
             client, should_close = await self._with_client()
             raw = await client.get(key)
             if not raw:
+                record_rag_cache("miss")
                 return None
+            record_rag_cache("hit")
             return CachedQueryResult.from_json(raw)
         except Exception as exc:
+            record_rag_cache("error")
             log.warning("query_cache.get_failed", key=key, error=str(exc))
             return None
         finally:

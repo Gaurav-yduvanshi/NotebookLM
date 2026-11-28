@@ -18,11 +18,26 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY apps/web/ ./
 
+ARG NEXT_PUBLIC_API_URL=http://localhost:8000
+ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 # ── Stage 3: Runtime ─────────────────────────────────────────────────────────
 FROM node:22-alpine AS runtime
+
+ARG GIT_SHA=dev
+ARG BUILD_DATE=unknown
+ARG APP_VERSION=0.1.0
+
+LABEL org.opencontainers.image.title="notebooklm-web" \
+      org.opencontainers.image.description="NotebookLM Enterprise Clone Next.js 15 Workspace UI" \
+      org.opencontainers.image.source="https://github.com/Gaurav-yduvanshi/NotebookLM" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
 WORKDIR /app
 
 ENV NODE_ENV=production

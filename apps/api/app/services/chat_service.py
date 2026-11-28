@@ -25,6 +25,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.logging import get_request_id
+from app.core.metrics import (
+    observe_rag_stage,
+    record_rag_citations,
+    record_rag_query,
+)
+from app.core.tracing import start_span
 from app.llm.gateway import LLMGateway
 from app.models.orm import Conversation, Message, Source
 from app.models.schemas import AudioGenerationOptions
@@ -351,6 +357,39 @@ class ChatService:
         query_id = str(uuid.uuid4())
         request_id = get_request_id()
         intent = classify_query_intent(ctx.question)
+        with start_span(
+            "rag.chat.stream",
+            tracer_name="notebook_clone.rag",
+            attributes={
+                "notebook.id": str(ctx.notebook_id),
+                "rag.query_id": query_id,
+                "rag.intent": intent.value,
+                "rag.selected_sources": (
+                    len(ctx.source_ids) if ctx.source_ids is not None else -1
+                ),
+            },
+        ) as root_span:
+            async for sse_chunk in self._stream_chat_events_traced(
+                db,
+                ctx,
+                query_id=query_id,
+                request_id=request_id,
+                intent=intent,
+                root_span=root_span,
+            ):
+                yield sse_chunk
+
+    async def _stream_chat_events_traced(
+        self,
+        db: AsyncSession,
+        ctx: ChatSessionContext,
+        *,
+        query_id: str,
+        request_id: str,
+        intent: QueryIntent,
+        root_span: Any,
+    ) -> AsyncIterator[str]:
+        """Internal traced implementation of RAG SSE streaming."""
         log.info(
             "rag_query_started",
             query_id=query_id,
@@ -378,16 +417,21 @@ class ChatService:
         if audio_cmd.is_audio_command:
             async for event in self._handle_audio_command(db, ctx, audio_cmd, overall_start):
                 yield event
+            observe_rag_stage("total", time.perf_counter() - overall_start)
+            record_rag_query(intent.value, "audio_command")
             return
 
         # 8. Query rewriting
         t_rw_start = time.perf_counter()
-        rewritten_query = (
-            ctx.question
-            if intent == QueryIntent.OVERVIEW
-            else await self.query_rewriter.rewrite(ctx.question, history=ctx.history)
-        )
-        rewrite_ms = round((time.perf_counter() - t_rw_start) * 1000)
+        with start_span("rag.query_rewrite", tracer_name="notebook_clone.rag"):
+            rewritten_query = (
+                ctx.question
+                if intent == QueryIntent.OVERVIEW
+                else await self.query_rewriter.rewrite(ctx.question, history=ctx.history)
+            )
+        rewrite_sec = time.perf_counter() - t_rw_start
+        observe_rag_stage("rewrite", rewrite_sec)
+        rewrite_ms = round(rewrite_sec * 1000)
         log.info(
             "rag_query_rewritten",
             query_id=query_id,
@@ -405,21 +449,34 @@ class ChatService:
             llm_model=self.llm_gateway.model,
         )
         t_cache_start = time.perf_counter()
-        cached_hit = await self.query_cache.get(
-            ctx.notebook_id,
-            ctx.notebook_version,
-            query_hash,
-        )
+        with start_span("rag.query_cache.get", tracer_name="notebook_clone.rag") as cache_span:
+            cached_hit = await self.query_cache.get(
+                ctx.notebook_id,
+                ctx.notebook_version,
+                query_hash,
+            )
+            if cache_span is not None:
+                cache_span.set_attribute("rag.cache_hit", cached_hit is not None)
+        observe_rag_stage("cache_lookup", time.perf_counter() - t_cache_start)
         if cached_hit is not None:
             cache_ms = round((time.perf_counter() - t_cache_start) * 1000)
-            ttft_ms = round((time.perf_counter() - overall_start) * 1000)
+            ttft_sec = time.perf_counter() - overall_start
+            ttft_ms = round(ttft_sec * 1000)
+            observe_rag_stage("ttft", ttft_sec)
+            if root_span is not None:
+                root_span.set_attribute("rag.cache_hit", True)
+                root_span.set_attribute("rag.outcome", "cache_hit")
+                root_span.set_attribute("rag.ttft_ms", ttft_ms)
             # Stream cached text and verified citation payloads
             if cached_hit.answer_text:
                 yield f"event: token\ndata: {json.dumps({'text': cached_hit.answer_text})}\n\n"
             for sse_cite in cached_hit.sse_citations:
                 yield f"event: citation_verify\ndata: {json.dumps(sse_cite)}\n\n"
 
-            total_ms = round((time.perf_counter() - overall_start) * 1000)
+            total_sec = time.perf_counter() - overall_start
+            total_ms = round(total_sec * 1000)
+            observe_rag_stage("total", total_sec)
+            record_rag_query(intent.value, "cache_hit")
             usage_dict = {
                 "prompt_tokens": cached_hit.prompt_tokens,
                 "completion_tokens": cached_hit.completion_tokens,
@@ -465,45 +522,67 @@ class ChatService:
         # 9. Hybrid or representative retrieval with selected-source pushdown
         t_ret_start = time.perf_counter()
         retrieval_method = "representative" if intent == QueryIntent.OVERVIEW else "hybrid"
-        try:
-            if intent == QueryIntent.OVERVIEW:
-                retrieved_chunks, retrieval_diagnostics = (
-                    await self.retriever.search_representative_with_diagnostics(
-                        db,
-                        notebook_id=ctx.notebook_id,
-                        source_ids=ctx.source_ids,
+        with start_span(
+            "rag.retrieval.hybrid",
+            tracer_name="notebook_clone.rag",
+            attributes={"rag.retrieval_method": retrieval_method},
+        ) as ret_span:
+            try:
+                if intent == QueryIntent.OVERVIEW:
+                    retrieved_chunks, retrieval_diagnostics = (
+                        await self.retriever.search_representative_with_diagnostics(
+                            db,
+                            notebook_id=ctx.notebook_id,
+                            source_ids=ctx.source_ids,
+                        )
                     )
-                )
-            else:
-                query_embedding = self.embedding_provider.get_query_embedding_optional(
-                    rewritten_query
-                )
-                if query_embedding is None:
-                    retrieval_method = "bm25_fallback"
-                    log.warning(
-                        "query_embedding_unavailable_using_bm25",
-                        query_id=query_id,
-                        model=self.embedding_provider.model_id,
+                else:
+                    t_emb_start = time.perf_counter()
+                    with start_span(
+                        "rag.embed_query",
+                        tracer_name="notebook_clone.rag",
+                        attributes={"embedding.model_id": self.embedding_provider.model_id},
+                    ):
+                        query_embedding = self.embedding_provider.get_query_embedding_optional(
+                            rewritten_query
+                        )
+                    observe_rag_stage("embed_query", time.perf_counter() - t_emb_start)
+                    if query_embedding is None:
+                        retrieval_method = "bm25_fallback"
+                        log.warning(
+                            "query_embedding_unavailable_using_bm25",
+                            query_id=query_id,
+                            model=self.embedding_provider.model_id,
+                        )
+                    retrieved_chunks, retrieval_diagnostics = (
+                        await self.retriever.search_with_diagnostics(
+                            db,
+                            notebook_id=ctx.notebook_id,
+                            query_text=rewritten_query,
+                            query_embedding=query_embedding,
+                            embedding_model_id=self.embedding_provider.model_id,
+                            source_ids=ctx.source_ids,
+                        )
                     )
-                retrieved_chunks, retrieval_diagnostics = (
-                    await self.retriever.search_with_diagnostics(
-                        db,
-                        notebook_id=ctx.notebook_id,
-                        query_text=rewritten_query,
-                        query_embedding=query_embedding,
-                        embedding_model_id=self.embedding_provider.model_id,
-                        source_ids=ctx.source_ids,
-                    )
+            except Exception as exc:
+                observe_rag_stage("retrieve", time.perf_counter() - t_ret_start)
+                record_rag_query(intent.value, "error")
+                log.exception(
+                    "rag_retrieval_failed",
+                    query_id=query_id,
+                    retrieval_method=retrieval_method,
+                    error_type=type(exc).__name__,
                 )
-        except Exception as exc:
-            log.exception(
-                "rag_retrieval_failed",
-                query_id=query_id,
-                retrieval_method=retrieval_method,
-                error_type=type(exc).__name__,
-            )
-            raise
-        retrieval_ms = round((time.perf_counter() - t_ret_start) * 1000)
+                raise
+            if ret_span is not None:
+                ret_span.set_attribute("rag.retrieval_method", retrieval_method)
+                ret_span.set_attribute("rag.vector_results", retrieval_diagnostics.vector_results)
+                ret_span.set_attribute("rag.bm25_results", retrieval_diagnostics.bm25_results)
+                ret_span.set_attribute("rag.unique_chunks", retrieval_diagnostics.unique_chunks)
+                ret_span.set_attribute("rag.returned_chunks", len(retrieved_chunks))
+        retrieve_sec = time.perf_counter() - t_ret_start
+        observe_rag_stage("retrieve", retrieve_sec)
+        retrieval_ms = round(retrieve_sec * 1000)
         log.info(
             "rag_retrieval_completed",
             query_id=query_id,
@@ -518,13 +597,25 @@ class ChatService:
 
         # 10. Cross-encoder Reranking
         t_rerank_start = time.perf_counter()
-        rerank_result = await self.reranker.rerank(rewritten_query, retrieved_chunks)
-        rerank_ms = round((time.perf_counter() - t_rerank_start) * 1000)
-        evidence_decision = self.evidence_evaluator.evaluate(
-            ctx.question,
-            rerank_result,
-            intent=intent,
-        )
+        with start_span(
+            "rag.rerank",
+            tracer_name="notebook_clone.rag",
+            attributes={"rag.candidate_count": len(retrieved_chunks)},
+        ) as rerank_span:
+            rerank_result = await self.reranker.rerank(rewritten_query, retrieved_chunks)
+            rerank_sec = time.perf_counter() - t_rerank_start
+            observe_rag_stage("rerank", rerank_sec)
+            rerank_ms = round(rerank_sec * 1000)
+            evidence_decision = self.evidence_evaluator.evaluate(
+                ctx.question,
+                rerank_result,
+                intent=intent,
+            )
+            if rerank_span is not None:
+                rerank_span.set_attribute("rag.reranker_type", rerank_result.reranker_type)
+                rerank_span.set_attribute("rag.sufficient", evidence_decision.sufficient)
+                if rerank_result.top_score is not None:
+                    rerank_span.set_attribute("rag.top_score", round(rerank_result.top_score, 4))
         log.info(
             "rag_evidence_evaluated",
             query_id=query_id,
@@ -546,12 +637,17 @@ class ChatService:
 
         # 11. Refuse only when retrieved text does not support this query intent.
         if not evidence_decision.sufficient:
-            ttft_ms = round((time.perf_counter() - overall_start) * 1000)
+            ttft_sec = time.perf_counter() - overall_start
+            ttft_ms = round(ttft_sec * 1000)
+            observe_rag_stage("ttft", ttft_sec)
             refusal_text = rerank_result.refusal_message or GROUNDED_REFUSAL_MESSAGE
 
             yield f"event: token\ndata: {json.dumps({'text': refusal_text})}\n\n"
 
-            total_ms = round((time.perf_counter() - overall_start) * 1000)
+            total_sec = time.perf_counter() - overall_start
+            total_ms = round(total_sec * 1000)
+            observe_rag_stage("total", total_sec)
+            record_rag_query(intent.value, "refused")
             usage_dict = {
                 "prompt_tokens": 0,
                 "completion_tokens": len(refusal_text.split()),
@@ -597,17 +693,27 @@ class ChatService:
             return
 
         # 12. Preload distinct parent contexts & sibling children
-        preloaded = await preload_parent_context(
-            db,
-            rerank_result.chunks,
-            notebook_id=ctx.notebook_id,
-        )
+        t_preload_start = time.perf_counter()
+        with start_span("rag.parent_preload", tracer_name="notebook_clone.rag") as preload_span:
+            preloaded = await preload_parent_context(
+                db,
+                rerank_result.chunks,
+                notebook_id=ctx.notebook_id,
+            )
+            if preload_span is not None:
+                preload_span.set_attribute("rag.parent_count", len(preloaded.parents))
+        observe_rag_stage("parent_preload", time.perf_counter() - t_preload_start)
 
         if not preloaded.parents:
-            ttft_ms = round((time.perf_counter() - overall_start) * 1000)
+            ttft_sec = time.perf_counter() - overall_start
+            ttft_ms = round(ttft_sec * 1000)
+            observe_rag_stage("ttft", ttft_sec)
             refusal_text = GROUNDED_REFUSAL_MESSAGE
             yield f"event: token\ndata: {json.dumps({'text': refusal_text})}\n\n"
-            total_ms = round((time.perf_counter() - overall_start) * 1000)
+            total_sec = time.perf_counter() - overall_start
+            total_ms = round(total_sec * 1000)
+            observe_rag_stage("total", total_sec)
+            record_rag_query(intent.value, "refused")
             usage_dict = {
                 "prompt_tokens": 0,
                 "completion_tokens": len(refusal_text.split()),
@@ -651,13 +757,16 @@ class ChatService:
             return
 
         # 13. Build injection-resistant XML prompt
-        built_prompt = self.prompt_builder.build_prompt(
-            ctx.question,
-            parents=preloaded.parents,
-            history=ctx.history[-6:],
-        )
-        source_context_tokens = sum(parent.token_count for parent in preloaded.parents)
-        prompt_tokens = self.llm_gateway.count_prompt_tokens(built_prompt.messages)
+        with start_span("rag.prompt_build", tracer_name="notebook_clone.rag") as prompt_span:
+            built_prompt = self.prompt_builder.build_prompt(
+                ctx.question,
+                parents=preloaded.parents,
+                history=ctx.history[-6:],
+            )
+            source_context_tokens = sum(parent.token_count for parent in preloaded.parents)
+            prompt_tokens = self.llm_gateway.count_prompt_tokens(built_prompt.messages)
+            if prompt_span is not None:
+                prompt_span.set_attribute("rag.prompt_tokens", prompt_tokens)
         log.info(
             "rag_context_built",
             query_id=query_id,
@@ -679,13 +788,19 @@ class ChatService:
             streamer = await self.llm_gateway.stream(built_prompt.messages)
             async for token in streamer:
                 if first_token:
-                    ttft_ms = round((time.perf_counter() - overall_start) * 1000)
+                    ttft_sec = time.perf_counter() - overall_start
+                    ttft_ms = round(ttft_sec * 1000)
+                    observe_rag_stage("ttft", ttft_sec)
+                    if root_span is not None:
+                        root_span.add_event("rag.first_token", {"rag.ttft_ms": ttft_ms})
+                        root_span.set_attribute("rag.ttft_ms", ttft_ms)
                     first_token = False
                 yield f"event: token\ndata: {json.dumps({'text': token})}\n\n"
 
                 # Sub-align citations for completed sentences
                 completed_sentences = sentence_buffer.append(token)
                 for sentence in completed_sentences:
+                    t_cit_start = time.perf_counter()
                     try:
                         verify_results = self.citation_verifier.verify_sentence(
                             sentence,
@@ -698,6 +813,7 @@ class ChatService:
                             error_type=type(exc).__name__,
                         )
                         continue
+                    observe_rag_stage("citation_verify", time.perf_counter() - t_cit_start)
                     for res in verify_results:
                         sse_payload = res.to_sse_payload()
                         yield f"event: citation_verify\ndata: {json.dumps(sse_payload)}\n\n"
@@ -707,6 +823,7 @@ class ChatService:
             # Flush any remaining sentence text at stream termination
             trailing_sentences = sentence_buffer.flush()
             for sentence in trailing_sentences:
+                t_cit_start = time.perf_counter()
                 try:
                     verify_results = self.citation_verifier.verify_sentence(
                         sentence,
@@ -719,6 +836,7 @@ class ChatService:
                         error_type=type(exc).__name__,
                     )
                     continue
+                observe_rag_stage("citation_verify", time.perf_counter() - t_cit_start)
                 for res in verify_results:
                     sse_payload = res.to_sse_payload()
                     yield f"event: citation_verify\ndata: {json.dumps(sse_payload)}\n\n"
@@ -736,7 +854,10 @@ class ChatService:
             )
             yield f"event: token\ndata: {json.dumps({'text': err_text})}\n\n"
 
-            total_ms = round((time.perf_counter() - overall_start) * 1000)
+            total_sec = time.perf_counter() - overall_start
+            total_ms = round(total_sec * 1000)
+            observe_rag_stage("total", total_sec)
+            record_rag_query(intent.value, "error")
             usage_dict = {
                 "prompt_tokens": 0,
                 "completion_tokens": 0,
@@ -780,9 +901,23 @@ class ChatService:
             return
 
         if first_token:
-            ttft_ms = round((time.perf_counter() - overall_start) * 1000)
+            ttft_sec = time.perf_counter() - overall_start
+            ttft_ms = round(ttft_sec * 1000)
+            observe_rag_stage("ttft", ttft_sec)
 
-        total_ms = round((time.perf_counter() - overall_start) * 1000)
+        total_sec = time.perf_counter() - overall_start
+        total_ms = round(total_sec * 1000)
+        observe_rag_stage("total", total_sec)
+        record_rag_query(intent.value, "answered")
+        verified_count = sum(1 for citation in persisted_citations if citation.get("verified"))
+        unverified_count = len(persisted_citations) - verified_count
+        record_rag_citations(verified=True, count=verified_count)
+        record_rag_citations(verified=False, count=unverified_count)
+        if root_span is not None:
+            root_span.set_attribute("rag.outcome", "answered")
+            root_span.set_attribute("rag.citation_count", len(persisted_citations))
+            root_span.set_attribute("rag.verified_citation_count", verified_count)
+            root_span.set_attribute("rag.total_ms", total_ms)
         llm_usage = streamer.usage
         usage_dict = {
             "prompt_tokens": llm_usage.input_tokens,

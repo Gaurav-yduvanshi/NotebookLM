@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import httpx
+from opentelemetry import context as otel_context
+from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 
 try:
     import tiktoken
@@ -15,6 +18,8 @@ except ImportError:
     tiktoken = None  # type: ignore[assignment]
 
 from app.core.config import Settings, settings
+from app.core.metrics import record_llm_call
+from app.core.tracing import get_tracer, record_span_exception, start_span
 from app.llm.providers.base import ChatProvider, ProviderReply, StreamChunk
 from app.llm.providers.cohere import CohereProvider
 from app.llm.providers.nvidia import NvidiaProvider
@@ -84,6 +89,21 @@ class LLMStream:
         self._provider_input_tokens: int | None = None
         self._provider_output_tokens: int | None = None
         self._response: LLMResponse | None = None
+        self._start_time = time.perf_counter()
+        self._stream_failed = False
+        self._first_token_seen = False
+        self._span: Span | None = None
+        if settings.OTEL_ENABLED:
+            self._span = get_tracer("notebook_clone.llm").start_span(
+                "llm.stream",
+                kind=SpanKind.CLIENT,
+                context=otel_context.get_current(),
+                attributes={
+                    "gen_ai.system": gateway.provider_name,
+                    "gen_ai.request.model": gateway.model,
+                    "llm.mode": "stream",
+                },
+            )
 
     async def __aiter__(self) -> AsyncIterator[str]:
         try:
@@ -93,8 +113,16 @@ class LLMStream:
                 if chunk.output_tokens is not None:
                     self._provider_output_tokens = chunk.output_tokens
                 if chunk.text:
+                    if not self._first_token_seen:
+                        self._first_token_seen = True
+                        if self._span is not None:
+                            self._span.add_event("llm.first_token")
                     self._chunks.append(chunk.text)
                     yield chunk.text
+        except BaseException as exc:
+            self._stream_failed = True
+            record_span_exception(self._span, exc)
+            raise
         finally:
             await self._finalize()
 
@@ -109,6 +137,25 @@ class LLMStream:
         )
         usage = self._gateway._account_usage(self._messages, reply)
         self._gateway._record_usage(usage)
+        record_llm_call(
+            provider=self._gateway.provider_name,
+            model=self._gateway.model,
+            mode="stream",
+            status="error" if self._stream_failed else "ok",
+            duration_seconds=time.perf_counter() - self._start_time,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            cost_usd=usage.cost_usd,
+        )
+        if self._span is not None:
+            self._span.set_attribute("gen_ai.usage.input_tokens", usage.input_tokens)
+            self._span.set_attribute("gen_ai.usage.output_tokens", usage.output_tokens)
+            self._span.set_attribute("gen_ai.usage.cost_usd", round(usage.cost_usd, 6))
+            self._span.set_attribute("llm.estimated_tokens", usage.estimated_tokens)
+            if not self._stream_failed:
+                self._span.set_status(Status(StatusCode.OK))
+            self._span.end()
+            self._span = None
         self._response = LLMResponse(
             text=full_text,
             provider=self._gateway.provider_name,
@@ -220,21 +267,57 @@ class LLMGateway:
             if "role" not in message or "content" not in message:
                 raise ValueError("each message must contain role and content")
 
+        start = time.perf_counter()
         timeout = httpx.Timeout(self.timeout_seconds)
-        async with httpx.AsyncClient(
-            timeout=timeout,
-            transport=self._http_transport,
-        ) as client:
-            reply = await self._complete_with_retries(
-                client,
-                messages=messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-            )
+        with start_span(
+            "llm.complete",
+            tracer_name="notebook_clone.llm",
+            kind=SpanKind.CLIENT,
+            attributes={
+                "gen_ai.system": self.provider_name,
+                "gen_ai.request.model": self.model,
+                "llm.mode": "complete",
+            },
+        ) as span:
+            try:
+                async with httpx.AsyncClient(
+                    timeout=timeout,
+                    transport=self._http_transport,
+                ) as client:
+                    reply = await self._complete_with_retries(
+                        client,
+                        messages=messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                    )
+            except Exception:
+                record_llm_call(
+                    provider=self.provider_name,
+                    model=self.model,
+                    mode="complete",
+                    status="error",
+                    duration_seconds=time.perf_counter() - start,
+                )
+                raise
 
-        usage = self._account_usage(messages, reply)
-        self._record_usage(usage)
-        return LLMResponse(
+            usage = self._account_usage(messages, reply)
+            self._record_usage(usage)
+            if span is not None:
+                span.set_attribute("gen_ai.usage.input_tokens", usage.input_tokens)
+                span.set_attribute("gen_ai.usage.output_tokens", usage.output_tokens)
+                span.set_attribute("gen_ai.usage.cost_usd", round(usage.cost_usd, 6))
+                span.set_attribute("llm.estimated_tokens", usage.estimated_tokens)
+            record_llm_call(
+                provider=self.provider_name,
+                model=self.model,
+                mode="complete",
+                status="ok",
+                duration_seconds=time.perf_counter() - start,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cost_usd=usage.cost_usd,
+            )
+            return LLMResponse(
             text=reply.text,
             provider=self.provider_name,
             model=self.model,

@@ -331,7 +331,10 @@ class SourceSummarizer:
         return self._gateway
 
     def _build_user_prompt(self, source_title: str, excerpt: str) -> str:
-        scan = inspect_prompt_injection_signals(f"{source_title}\n{excerpt}")
+        scan = inspect_prompt_injection_signals(
+            f"{source_title}\n{excerpt}",
+            surface="summarizer",
+        )
         if scan.detected:
             log.warning(
                 "prompt_security.summarizer_injection_signal_quarantined",

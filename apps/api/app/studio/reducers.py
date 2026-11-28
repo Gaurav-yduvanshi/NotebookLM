@@ -139,7 +139,7 @@ def build_quarantined_sources_xml(
                 *(str(kp) for kp in s["key_points"]),
             ]
         )
-        scan = inspect_prompt_injection_signals(raw_blob)
+        scan = inspect_prompt_injection_signals(raw_blob, surface="studio_source")
         if scan.detected:
             log.warning(
                 "prompt_security.studio_source_injection_quarantined",

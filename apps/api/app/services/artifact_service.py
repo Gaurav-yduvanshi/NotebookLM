@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import structlog
 
 from app.core.config import settings
+from app.core.tracing import inject_trace_headers
 from app.models.orm import Artifact, Notebook, Source
 from app.models.schemas import (
     ArtifactCreateResponse,
@@ -156,6 +157,7 @@ async def create_notebook_artifact(
             args=[str(artifact.id), str(notebook_id), kind, selected_source_ids],
             kwargs=task_kwargs,
             queue=target_queue,
+            headers=inject_trace_headers(),
         )
         log.info(
             "studio_artifact_task_dispatched",

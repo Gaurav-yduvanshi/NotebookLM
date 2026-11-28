@@ -38,6 +38,8 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 import structlog
 
+from app.core.metrics import instrument_celery_task, record_ingestion_source
+from app.core.tracing import start_span
 from app.db.session import AsyncSessionLocal
 from app.models.orm import ChildChunk, Notebook, ParentChunk, Source
 from worker.celery_app import app
@@ -173,9 +175,10 @@ async def _async_update_source_status(source_id: str, status: str) -> None:
         await session.commit()
 
 
-def mark_source_failed(source_id: str, error: str) -> None:
+def mark_source_failed(source_id: str, error: str, *, source_type: str = "unknown") -> None:
     """Update sources.status = 'failed' and sources.error in DB."""
     log.error("source_failed", source_id=source_id, error=error)
+    record_ingestion_source(source_type, "failed")
     run_async(_async_mark_source_failed(source_id, error))
 
 
@@ -236,6 +239,7 @@ def handle_ingestion_failure(request: Any, exc: Exception, traceback: str, sourc
 # ── Stage 0: Orchestrator ─────────────────────────────────────────────────────
 
 @app.task(queue="ingest_io", name="worker.tasks.ingestion_tasks.orchestrate_source_ingestion")
+@instrument_celery_task("orchestrate_source_ingestion", "ingest_io")
 def orchestrate_source_ingestion(source_id: str) -> None:
     """
     Entry point called after upload confirmation.
@@ -408,6 +412,7 @@ def orchestrate_source_ingestion(source_id: str) -> None:
     autoretry_for=(Exception,),
     retry_backoff=True,
 )
+@instrument_celery_task("extract_page_batch", "ingest_io")
 def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[int]) -> str:
     """
     Extract text blocks and locators from a source batch.
@@ -582,6 +587,7 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
     queue="ingest_io",
     name="worker.tasks.ingestion_tasks.chunk_and_dispatch_embeddings",
 )
+@instrument_celery_task("chunk_and_dispatch_embeddings", "ingest_io")
 def chunk_and_dispatch_embeddings(scratch_keys: list[str], source_id: str) -> None:
     """
     Coordinator task — callback for Stage 1 chord.
@@ -615,8 +621,16 @@ def chunk_and_dispatch_embeddings(scratch_keys: list[str], source_id: str) -> No
     log.info("chunk_and_dispatch_embeddings.blocks_loaded", source_id=source_id, total_blocks=len(all_blocks))
 
     # Single-pass structure-aware parent-child chunking
-    chunker = StructureAwareChunker()
-    parent_chunks, child_chunks = chunker.chunk(all_blocks, source_title=source.title)
+    with start_span(
+        "ingestion.chunk",
+        tracer_name="notebook_clone.ingestion",
+        attributes={"source.id": source_id, "ingestion.blocks": len(all_blocks)},
+    ) as span:
+        chunker = StructureAwareChunker()
+        parent_chunks, child_chunks = chunker.chunk(all_blocks, source_title=source.title)
+        if span is not None:
+            span.set_attribute("ingestion.parents", len(parent_chunks))
+            span.set_attribute("ingestion.children", len(child_chunks))
 
     log.info(
         "chunk_and_dispatch_embeddings.chunked",
@@ -679,6 +693,7 @@ def chunk_and_dispatch_embeddings(scratch_keys: list[str], source_id: str) -> No
     autoretry_for=(Exception,),
     retry_backoff=True,
 )
+@instrument_celery_task("embed_and_index_batch", "ingest_io")
 def embed_and_index_batch(self: Any, source_id: str, child_batch: list[dict]) -> int:
     """
     Embed a batch of child chunks and insert into DB.
@@ -695,11 +710,16 @@ def embed_and_index_batch(self: Any, source_id: str, child_batch: list[dict]) ->
 
     async def _embed_and_insert() -> None:
         async with AsyncSessionLocal() as session:
-            embeddings_map = await batcher.get_or_create_embeddings(
-                db=session,
-                items=child_batch,
-                source_title=source.title,
-            )
+            with start_span(
+                "ingestion.embed_batch",
+                tracer_name="notebook_clone.ingestion",
+                attributes={"source.id": source_id, "embed.batch_size": len(child_batch)},
+            ):
+                embeddings_map = await batcher.get_or_create_embeddings(
+                    db=session,
+                    items=child_batch,
+                    source_title=source.title,
+                )
 
             for c in child_batch:
                 chash = c["chunk_hash"]
@@ -748,6 +768,7 @@ def embed_and_index_batch(self: Any, source_id: str, child_batch: list[dict]) ->
     queue="ingest_io",
     name="worker.tasks.ingestion_tasks.finalize_source_ingestion",
 )
+@instrument_celery_task("finalize_source_ingestion", "ingest_io")
 def finalize_source_ingestion(batch_counts: list[int], source_id: str) -> None:
     """
     Final callback for Stage 2 chord.
@@ -788,13 +809,18 @@ def finalize_source_ingestion(batch_counts: list[int], source_id: str) -> None:
     # 3. Generate 400-token map_summary via SourceSummarizer (with LLM & extractive fallback)
     summarizer = SourceSummarizer()
     try:
-        map_summary = run_async(
-            summarizer.generate_map_summary(
-                source_title=source.title,
-                parent_chunks=parent_chunks,
-                total_chunks=total_chunks,
+        with start_span(
+            "ingestion.summarize",
+            tracer_name="notebook_clone.ingestion",
+            attributes={"source.id": source_id, "source.total_chunks": total_chunks},
+        ):
+            map_summary = run_async(
+                summarizer.generate_map_summary(
+                    source_title=source.title,
+                    parent_chunks=parent_chunks,
+                    total_chunks=total_chunks,
+                )
             )
-        )
     except Exception as exc:
         log.warning("finalize_source_ingestion.summarizer_failed", source_id=source_id, error=str(exc))
         map_summary = {
@@ -841,5 +867,6 @@ def finalize_source_ingestion(batch_counts: list[int], source_id: str) -> None:
         log.warning("scratch_cleanup_failed", error=str(exc))
 
     publish_event(source_id, "source.ready", status="ready", total_chunks=total_chunks)
+    record_ingestion_source(source.type or "unknown", "ready")
     _clean_up_tmp_file(source_id)
     log.info("finalize_source_ingestion.done", source_id=source_id, total_chunks=total_chunks)
