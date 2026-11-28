@@ -6,6 +6,7 @@ Configures middleware, CORS, routers, lifespan events, and health endpoint.
 """
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import os
 import secrets
@@ -50,6 +51,30 @@ install_sqlalchemy_tracing(engine.sync_engine)
 log = structlog.get_logger(__name__)
 
 
+def _warmup_rag_models() -> dict[str, bool]:
+    """Pre-load embedding, cross-encoder, and tiktoken BPE tables off the event loop."""
+    from app.rag.embeddings import get_embedding_provider
+    from app.rag.reranker import LocalCrossEncoderBackend
+
+    emb_ready = get_embedding_provider().warmup()
+    reranker_ready = True
+    if not settings.COHERE_API_KEY:
+        reranker_ready = LocalCrossEncoderBackend().warmup()
+    tiktoken_ready = False
+    try:
+        import tiktoken
+
+        tiktoken.get_encoding("cl100k_base")
+        tiktoken_ready = True
+    except Exception:
+        tiktoken_ready = False
+    return {
+        "embedding_ready": emb_ready,
+        "reranker_ready": reranker_ready,
+        "tiktoken_ready": tiktoken_ready,
+    }
+
+
 # ── Lifespan ──────────────────────────────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -62,6 +87,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     sentence_transformers_available = (
         importlib.util.find_spec("sentence_transformers") is not None
     )
+    warmup_enabled = (
+        settings.RAG_WARMUP_ON_STARTUP and os.getenv("FAST_EMBEDDING_FALLBACK") != "1"
+    )
     log.info(
         "rag_model_runtime",
         sentence_transformers_available=sentence_transformers_available,
@@ -70,10 +98,21 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         reranker_device=settings.RERANKER_DEVICE,
         model_cache=os.getenv("HF_HOME") or os.getenv("SENTENCE_TRANSFORMERS_HOME"),
         reranker_local_files_only=settings.RERANKER_LOCAL_FILES_ONLY,
-        model_loading="lazy_on_first_query",
+        model_loading="startup_warmup" if warmup_enabled else "lazy_on_first_query",
     )
     if not sentence_transformers_available:
         log.error("rag_model_dependency_missing", dependency="sentence-transformers")
+    elif warmup_enabled:
+        t_warm = time.perf_counter()
+        try:
+            status_map = await asyncio.to_thread(_warmup_rag_models)
+            log.info(
+                "rag_models_warmed",
+                warmup_ms=round((time.perf_counter() - t_warm) * 1000, 1),
+                **status_map,
+            )
+        except Exception as exc:
+            log.warning("rag_models_warmup_failed", error=str(exc))
     yield
     rate_limiter = getattr(app.state, "rate_limiter", None)
     if rate_limiter is not None:

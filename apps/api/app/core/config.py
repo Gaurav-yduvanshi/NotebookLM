@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     NVIDIA_TOP_P: float = 0.95
     NVIDIA_SEED: int = 42
     NVIDIA_ENABLE_THINKING: bool = True
+    NVIDIA_CHAT_ENABLE_THINKING: bool | None = None
     OPENAI_API_KEY: str = ""
     COHERE_API_KEY: str = ""
     OLLAMA_BASE_URL: str = "http://localhost:11434"
@@ -80,9 +81,11 @@ class Settings(BaseSettings):
     RERANKER_LOCAL_FILES_ONLY: bool = False
     RERANKER_MIN_SCORE: float = Field(default=0.25, ge=0.0, le=1.0)
     RERANKER_TOP_K: int = Field(default=8, ge=1)
+    RERANKER_CANDIDATE_LIMIT: int = Field(default=8, ge=1, le=30)
     RERANKER_BATCH_SIZE: int = Field(default=4, ge=1)
     RERANKER_MAX_LENGTH: int = Field(default=512, ge=1)
     RERANKER_FALLBACK_MIN_COVERAGE: float = Field(default=0.5, ge=0.0, le=1.0)
+    RAG_WARMUP_ON_STARTUP: bool = False
 
     # ── CORS ─────────────────────────────────────────────────────────────────
     CORS_ORIGINS: list[AnyHttpUrl] = ["http://localhost:3000"]
