@@ -148,6 +148,65 @@ def test_extract_page_batch_routes_low_text_pdf_pages_to_ocr() -> None:
     assert any("selectable PDF text" in block["text"] for block in saved_blocks)
 
 
+def test_extract_page_batch_propagates_heading_path_across_ocr_blocks() -> None:
+    doc = pymupdf.open()
+    doc.new_page(width=500, height=700)
+    doc.new_page(width=500, height=700)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    mock_source = MagicMock()
+    mock_source.type = "pdf"
+    mock_source.storage_key = "uploads/handwritten.pdf"
+    mock_source.meta = {}
+    mock_s3 = MagicMock()
+    mock_redis = MagicMock()
+    ocr_blocks = [
+        Block(
+            text="Clustering",
+            kind="heading",
+            heading_path=["Clustering"],
+            page=1,
+            bbox=(0.04, 0.04, 0.96, 0.15),
+        ),
+        Block(
+            text="Grouping of data points.",
+            kind="paragraph",
+            heading_path=[],
+            page=1,
+            bbox=(0.04, 0.15, 0.96, 0.45),
+        ),
+        Block(
+            text="Continued clustering notes on page 2.",
+            kind="paragraph",
+            heading_path=[],
+            page=2,
+            bbox=(0.04, 0.04, 0.96, 0.45),
+        ),
+    ]
+    mock_redis.get.return_value = json.dumps([block.to_dict() for block in ocr_blocks])
+    mock_ocr_result = MagicMock()
+    mock_ocr_result.get.return_value = "scratch:source-hw:ocr:0"
+
+    with patch("worker.tasks.ingestion_tasks.run_async", return_value=mock_source), \
+         patch("worker.tasks.ingestion_tasks.download_s3_bytes", return_value=pdf_bytes), \
+         patch("worker.tasks.ingestion_tasks.get_s3_client", return_value=mock_s3), \
+         patch("worker.tasks.ingestion_tasks.get_redis_client", return_value=mock_redis), \
+         patch("worker.tasks.ingestion_tasks.increment_source_units", return_value=(2, 4)), \
+         patch("worker.tasks.ingestion_tasks.publish_event"), \
+         patch(
+             "worker.tasks.ocr_tasks.ocr_page_batch.apply_async",
+             return_value=mock_ocr_result,
+         ):
+        extract_page_batch("source-hw", 0, [1, 2])
+
+    saved_blocks = json.loads(mock_redis.set.call_args.args[1])
+    assert len(saved_blocks) == 3
+    assert saved_blocks[1]["heading_path"] == ["Clustering"]
+    assert saved_blocks[2]["heading_path"] == ["Clustering"]
+    assert saved_blocks[2]["char_span"][0] > saved_blocks[1]["char_span"][1]
+
+
 def test_extract_page_batch_pptx_success() -> None:
     """extract_page_batch handles PPTX source files and dispatches PptxParser with slides."""
     import pptx
