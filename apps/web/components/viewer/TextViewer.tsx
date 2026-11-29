@@ -2,19 +2,15 @@
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
-  Search,
-  ChevronUp,
-  ChevronDown,
   Copy,
   Check,
   Type,
   FileText,
   Loader2,
   AlertCircle,
-  ExternalLink,
-  BookOpen,
-  Hash,
+  Search,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Source, TextHighlight } from "../../lib/types";
 import { api } from "../../lib/api";
 
@@ -32,18 +28,13 @@ export function TextViewer({
   const [content, setContent] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Search & Font controls
   const [searchQuery, setSearchQuery] = useState("");
   const [fontSize, setFontSize] = useState<"sm" | "base" | "lg">("base");
   const [copied, setCopied] = useState(false);
 
-  // Active highlight tracking
   const activeHighlight = highlights.find((h) => h.active) || highlights[0];
   const activeHighlightRef = useRef<HTMLSpanElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
 
-  // Fetch content from API
   useEffect(() => {
     let isCancelled = false;
 
@@ -57,7 +48,6 @@ export function TextViewer({
         }
       } catch (err: any) {
         if (!isCancelled) {
-          console.error("Failed to load source content:", err);
           setError(err.message || "Failed to load document content");
         }
       } finally {
@@ -74,7 +64,6 @@ export function TextViewer({
     };
   }, [source.id]);
 
-  // Auto-scroll active highlight into view
   useEffect(() => {
     if (activeHighlightRef.current) {
       activeHighlightRef.current.scrollIntoView({
@@ -84,90 +73,94 @@ export function TextViewer({
     }
   }, [activeHighlight, content]);
 
-  // Copy document text
   const handleCopy = async () => {
     if (!content) return;
-    try {
-      await navigator.clipboard.writeText(content);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (e) {
-      console.error("Failed to copy:", e);
-    }
+    await navigator.clipboard.writeText(content);
+    setCopied(true);
+    toast.success("Source text copied");
+    setTimeout(() => setCopied(false), 1800);
   };
 
-  // Document metrics
   const metrics = useMemo(() => {
-    if (!content) return { words: 0, chars: 0, readingTimeMin: 0 };
+    if (!content) return { words: 0, readingTimeMin: 0 };
     const words = content.trim().split(/\s+/).filter(Boolean).length;
-    const chars = content.length;
-    const readingTimeMin = Math.max(1, Math.ceil(words / 200));
-    return { words, chars, readingTimeMin };
+    return { words, readingTimeMin: Math.max(1, Math.ceil(words / 200)) };
   }, [content]);
 
-  // Break text into segments with character span highlights
   const renderedSegments = useMemo(() => {
     if (!content) return [];
-    if (!highlights || highlights.length === 0) {
-      return [{ text: content, highlight: null, isMatch: false }];
-    }
-
-    // Sort valid highlights by char_start
-    const validHighlights = highlights
-      .filter((h) => {
-        if (h.char_start >= 0 && h.char_end > h.char_start) {
-          return true;
-        }
-        // Fallback: locate by quote string
-        if (h.quote && content.includes(h.quote)) {
-          return true;
-        }
-        return false;
-      })
-      .map((h) => {
-        if (h.char_start >= 0 && h.char_end > h.char_start) {
-          return {
-            ...h,
-            start: Math.min(h.char_start, content.length),
-            end: Math.min(h.char_end, content.length),
-          };
-        }
-        const idx = content.indexOf(h.quote!);
-        return {
-          ...h,
-          start: idx,
-          end: idx + h.quote!.length,
-        };
-      })
-      .sort((a, b) => a.start - b.start);
-
-    if (validHighlights.length === 0) {
-      return [{ text: content, highlight: null, isMatch: false }];
-    }
-
-    const segments: Array<{
-      text: string;
-      highlight: (typeof validHighlights)[0] | null;
-      isMatch: boolean;
+    const spans: Array<{
+      start: number;
+      end: number;
+      highlight: TextHighlight | null;
+      isSearch: boolean;
     }> = [];
 
-    let cursor = 0;
-    for (const hl of validHighlights) {
-      if (hl.start > cursor) {
-        segments.push({
-          text: content.slice(cursor, hl.start),
-          highlight: null,
-          isMatch: false,
+    for (const h of highlights || []) {
+      if (h.char_start >= 0 && h.char_end > h.char_start) {
+        spans.push({
+          start: Math.min(h.char_start, content.length),
+          end: Math.min(h.char_end, content.length),
+          highlight: h,
+          isSearch: false,
+        });
+      } else if (h.quote && content.includes(h.quote)) {
+        const idx = content.indexOf(h.quote);
+        spans.push({
+          start: idx,
+          end: idx + h.quote.length,
+          highlight: h,
+          isSearch: false,
         });
       }
-      const actualStart = Math.max(cursor, hl.start);
-      if (hl.end > actualStart) {
-        segments.push({
-          text: content.slice(actualStart, hl.end),
-          highlight: hl,
-          isMatch: true,
+    }
+
+    const q = searchQuery.trim();
+    if (q.length >= 2) {
+      const lowerContent = content.toLowerCase();
+      const lowerQ = q.toLowerCase();
+      let from = 0;
+      while (from < lowerContent.length) {
+        const idx = lowerContent.indexOf(lowerQ, from);
+        if (idx === -1) break;
+        spans.push({
+          start: idx,
+          end: idx + q.length,
+          highlight: null,
+          isSearch: true,
         });
-        cursor = hl.end;
+        from = idx + q.length;
+      }
+    }
+
+    if (spans.length === 0) {
+      return [{ text: content, highlight: null, isSearch: false }];
+    }
+
+    spans.sort((a, b) => a.start - b.start);
+    const segments: Array<{
+      text: string;
+      highlight: TextHighlight | null;
+      isSearch: boolean;
+    }> = [];
+    let cursor = 0;
+
+    for (const sp of spans) {
+      if (sp.start > cursor) {
+        segments.push({
+          text: content.slice(cursor, sp.start),
+          highlight: null,
+          isSearch: false,
+        });
+      }
+      const actualStart = Math.max(cursor, sp.start);
+      if (sp.end > actualStart) {
+        segments.push({
+          text: content.slice(actualStart, sp.end),
+          highlight: sp.highlight,
+          isSearch: sp.isSearch,
+        });
+        cursor = sp.end;
       }
     }
 
@@ -175,23 +168,23 @@ export function TextViewer({
       segments.push({
         text: content.slice(cursor),
         highlight: null,
-        isMatch: false,
+        isSearch: false,
       });
     }
 
     return segments;
-  }, [content, highlights]);
+  }, [content, highlights, searchQuery]);
 
   const fontSizeClass = {
     sm: "text-xs leading-relaxed",
-    base: "text-sm leading-relaxed",
-    lg: "text-base leading-loose",
+    base: "text-sm leading-[1.7]",
+    lg: "text-base leading-[1.75]",
   }[fontSize];
 
   if (loading) {
     return (
-      <div className="h-full flex flex-col items-center justify-center space-y-2 text-slate-400">
-        <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
+      <div className="h-full flex flex-col items-center justify-center space-y-2 text-ink-muted">
+        <Loader2 className="w-6 h-6 animate-spin text-accent" />
         <span className="text-xs">Loading document text...</span>
       </div>
     );
@@ -199,62 +192,60 @@ export function TextViewer({
 
   if (error) {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
-        <AlertCircle className="w-8 h-8 text-rose-400 mb-2 opacity-80" />
-        <p className="text-xs font-semibold text-rose-300">Unable to load document</p>
-        <p className="text-[11px] text-slate-500 mt-1">{error}</p>
+      <div className="h-full flex flex-col items-center justify-center text-center p-6 text-ink-secondary">
+        <AlertCircle className="w-8 h-8 text-rose-500 mb-2" />
+        <p className="text-xs font-semibold text-rose-500">Unable to load document</p>
+        <p className="text-[11px] text-ink-muted mt-1">{error}</p>
       </div>
     );
   }
 
   return (
     <div
-      ref={containerRef}
-      className={`h-full flex flex-col bg-[#0b0d14] rounded-xl overflow-hidden border border-white/[0.08] ${className}`}
+      className={`h-full flex flex-col bg-panel rounded-xl overflow-hidden border border-hairline ${className}`}
     >
-      {/* ── Text Controls Toolbar ────────────────────────────────────────── */}
-      <div className="h-11 px-3 bg-[#11131c] border-b border-white/[0.08] flex items-center justify-between text-xs text-slate-300 select-none flex-shrink-0">
-        {/* Document metadata info */}
-        <div className="flex items-center space-x-2 text-[11px] text-slate-400">
+      {/* Toolbar */}
+      <div className="h-11 px-3 bg-elevated/70 border-b border-hairline flex items-center justify-between gap-2 text-xs text-ink-secondary select-none flex-shrink-0">
+        <div className="flex items-center space-x-2 text-[11px] text-ink-muted whitespace-nowrap">
           <span className="font-mono">{metrics.words.toLocaleString()} words</span>
-          <span className="text-slate-600">&bull;</span>
-          <span>~{metrics.readingTimeMin} min read</span>
-          {highlights.length > 0 && (
-            <>
-              <span className="text-slate-600">&bull;</span>
-              <span className="text-blue-400 font-medium">
-                {highlights.length} cited span{highlights.length > 1 ? "s" : ""}
-              </span>
-            </>
-          )}
+          <span>&bull;</span>
+          <span>~{metrics.readingTimeMin}m</span>
         </div>
 
-        {/* View Controls: font size, copy */}
-        <div className="flex items-center space-x-1">
-          {/* Font size toggle */}
+        <div className="flex items-center space-x-1.5">
+          <div className="relative w-32 sm:w-44">
+            <Search className="w-3 h-3 text-ink-muted absolute left-2 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Find..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-7 rounded-md border border-hairline bg-canvas pl-6 pr-2 text-[11px] text-ink-primary placeholder:text-ink-muted outline-none focus:border-accent"
+            />
+          </div>
+
           <button
-            onClick={() => {
+            type="button"
+            onClick={() =>
               setFontSize((prev) =>
                 prev === "sm" ? "base" : prev === "base" ? "lg" : "sm"
-              );
-            }}
-            className="px-2 py-1 rounded hover:bg-white/[0.06] text-slate-400 hover:text-slate-200 transition-colors flex items-center space-x-1 text-[11px] font-mono"
+              )
+            }
+            className="px-2 py-1 rounded-md hover:bg-subtle text-ink-secondary hover:text-ink-primary transition-colors flex items-center space-x-1 text-[11px] font-mono"
             title="Toggle Font Size"
           >
             <Type className="w-3.5 h-3.5" />
             <span className="uppercase text-[10px]">{fontSize}</span>
           </button>
 
-          <div className="h-3 w-px bg-white/[0.1] mx-1" />
-
-          {/* Copy content button */}
           <button
+            type="button"
             onClick={handleCopy}
-            className="p-1.5 rounded hover:bg-white/[0.06] text-slate-400 hover:text-slate-200 transition-colors"
+            className="p-1.5 rounded-md hover:bg-subtle text-ink-secondary hover:text-ink-primary transition-colors"
             title="Copy document text"
           >
             {copied ? (
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <Check className="w-3.5 h-3.5 text-emerald-500" />
             ) : (
               <Copy className="w-3.5 h-3.5" />
             )}
@@ -262,52 +253,56 @@ export function TextViewer({
         </div>
       </div>
 
-      {/* ── Document Text Content Viewport ─────────────────────────────────── */}
-      <div className="flex-1 overflow-auto p-6 relative bg-[#090a0f]/90 font-sans">
+      {/* Document Text Viewport */}
+      <div className="flex-1 overflow-auto p-5 sm:p-6 bg-canvas/55">
         {content ? (
-          <div className={`max-w-3xl mx-auto text-slate-300 ${fontSizeClass} whitespace-pre-wrap`}>
+          <div className={`max-w-[68ch] mx-auto text-ink-primary ${fontSizeClass} whitespace-pre-wrap`}>
             {renderedSegments.map((seg, idx) => {
-              if (!seg.isMatch || !seg.highlight) {
-                return <span key={idx}>{seg.text}</span>;
+              if (seg.highlight) {
+                const hl = seg.highlight;
+                const isActive = hl.active || hl === activeHighlight;
+                return (
+                  <mark
+                    key={idx}
+                    ref={isActive ? activeHighlightRef : undefined}
+                    className={`rounded px-1.5 py-0.5 font-medium inline cursor-pointer ${
+                      isActive
+                        ? "bg-accent/25 text-ink-primary border border-accent ring-1 ring-accent/40"
+                        : "bg-amber-500/20 text-ink-primary border border-amber-500/40"
+                    }`}
+                  >
+                    {hl.label && (
+                      <span
+                        className={`inline-block mr-1 text-[10px] font-mono font-bold px-1 rounded select-none text-white ${
+                          isActive ? "bg-accent" : "bg-amber-600"
+                        }`}
+                      >
+                        {hl.label}
+                      </span>
+                    )}
+                    {seg.text}
+                  </mark>
+                );
               }
-
-              const hl = seg.highlight;
-              const isActive = hl.active || hl === activeHighlight;
-
-              return (
-                <mark
-                  key={idx}
-                  ref={isActive ? activeHighlightRef : undefined}
-                  className={`relative rounded px-1.5 py-0.5 font-medium transition-all inline cursor-pointer ${
-                    isActive
-                      ? "bg-blue-500/30 text-blue-100 border border-blue-400/80 shadow-[0_0_12px_rgba(59,130,246,0.5)] ring-1 ring-blue-400/50 animate-pulse"
-                      : "bg-amber-400/20 text-amber-100 border border-amber-400/50 hover:bg-blue-500/20 hover:border-blue-400"
-                  }`}
-                  style={{ color: "inherit" }}
-                >
-                  {/* Citation Label Tag */}
-                  {hl.label && (
-                    <span
-                      className={`inline-block mr-1 text-[10px] font-mono font-bold px-1 py-0.2 rounded select-none ${
-                        isActive
-                          ? "bg-blue-600 text-white"
-                          : "bg-amber-600 text-white"
-                      }`}
-                    >
-                      {hl.label}
-                    </span>
-                  )}
-                  {seg.text}
-                </mark>
-              );
+              if (seg.isSearch) {
+                return (
+                  <mark
+                    key={idx}
+                    className="rounded px-0.5 bg-amber-400/35 text-ink-primary"
+                  >
+                    {seg.text}
+                  </mark>
+                );
+              }
+              return <span key={idx}>{seg.text}</span>;
             })}
           </div>
         ) : (
-          <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500">
-            <FileText className="w-8 h-8 text-slate-600 mb-2 opacity-40" />
-            <p className="text-xs font-medium text-slate-400">No content available</p>
-            <p className="text-[11px] text-slate-500 mt-1 max-w-[200px]">
-              This document does not contain text or is currently being ingested.
+          <div className="h-full flex flex-col items-center justify-center text-center p-6 text-ink-muted">
+            <FileText className="w-8 h-8 mb-2 opacity-40" />
+            <p className="text-xs font-medium text-ink-secondary">No content available</p>
+            <p className="text-[11px] text-ink-muted mt-1 max-w-[200px]">
+              This document contains no extracted text yet.
             </p>
           </div>
         )}

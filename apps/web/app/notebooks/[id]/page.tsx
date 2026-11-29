@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Loader2, AlertCircle, ArrowLeft } from "lucide-react";
-import { api } from "../../../lib/api";
+import { api, UnauthorizedError } from "../../../lib/api";
 import { Notebook, Source } from "../../../lib/types";
 import { WorkspaceLayout } from "../../../components/layout/WorkspaceLayout";
 
@@ -20,16 +20,12 @@ export default function NotebookWorkspacePage() {
 
   const fetchData = useCallback(async () => {
     if (!id) return;
-    try {
-      // Ensure user has auth token (local dev fallback)
-      if (!api.getToken()) {
-        try {
-          await api.login("user@gmail.com", "password123");
-        } catch {
-          await api.register("user@gmail.com", "password123");
-        }
-      }
+    if (!api.getToken()) {
+      router.replace("/login");
+      return;
+    }
 
+    try {
       const [nb, srcs] = await Promise.all([
         api.getNotebook(id),
         api.getSources(id),
@@ -38,12 +34,15 @@ export default function NotebookWorkspacePage() {
       setSources(srcs);
       setError(null);
     } catch (err: any) {
-      console.error("Failed to load notebook workspace:", err);
+      if (err instanceof UnauthorizedError) {
+        router.replace("/login");
+        return;
+      }
       setError(err.message || "Failed to load workspace");
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, router]);
 
   useEffect(() => {
     fetchData();
@@ -55,9 +54,11 @@ export default function NotebookWorkspacePage() {
       const updatedSources = await api.getSources(id);
       setSources(updatedSources);
     } catch (err) {
-      console.error("Failed to refresh sources:", err);
+      if (err instanceof UnauthorizedError) {
+        router.replace("/login");
+      }
     }
-  }, [id]);
+  }, [id, router]);
 
   const handleRenameNotebook = async (newTitle: string) => {
     if (!id || !notebook) return;
@@ -67,26 +68,28 @@ export default function NotebookWorkspacePage() {
 
   if (loading) {
     return (
-      <div className="h-screen w-screen bg-slate-950 flex flex-col items-center justify-center space-y-4 text-slate-400">
-        <Loader2 className="w-10 h-10 text-blue-500 animate-spin" />
-        <p className="text-sm font-medium">Loading workspace shell...</p>
+      <div className="h-screen w-screen bg-canvas flex flex-col items-center justify-center space-y-3 text-ink-secondary">
+        <Loader2 className="w-8 h-8 text-accent animate-spin" />
+        <p className="text-sm font-medium">Loading NotebookLM Studio...</p>
       </div>
     );
   }
 
   if (error || !notebook) {
     return (
-      <div className="h-screen w-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-center">
-        <div className="h-14 w-14 rounded-2xl bg-rose-950/40 border border-rose-800/60 flex items-center justify-center text-rose-400 mb-4">
+      <div className="h-screen w-screen bg-canvas flex flex-col items-center justify-center p-6 text-center">
+        <div className="h-14 w-14 rounded-2xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-rose-500 mb-4">
           <AlertCircle className="w-7 h-7" />
         </div>
-        <h2 className="text-xl font-bold text-white mb-2">Notebook Not Found</h2>
-        <p className="text-sm text-slate-400 max-w-sm mb-6">
+        <h2 className="font-serif text-2xl font-medium text-ink-primary mb-2">
+          Notebook Unavailable
+        </h2>
+        <p className="text-sm text-ink-secondary max-w-sm mb-6">
           {error || "The notebook could not be retrieved or you do not have permission to view it."}
         </p>
         <Link
           href="/notebooks"
-          className="inline-flex items-center space-x-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 rounded-xl text-xs font-semibold transition-colors"
+          className="inline-flex items-center space-x-2 px-4 py-2 bg-panel hover:bg-elevated border border-hairline text-ink-primary rounded-xl text-xs font-semibold transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Notebooks</span>
@@ -104,4 +107,3 @@ export default function NotebookWorkspacePage() {
     />
   );
 }
-

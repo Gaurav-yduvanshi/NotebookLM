@@ -9,29 +9,21 @@ import {
   AlertCircle,
   FileText,
   ExternalLink,
-  FileAudio,
-  Volume2,
-  Image as ImageIcon,
 } from "lucide-react";
 import type { BoundingBoxHighlight } from "./PdfCanvas";
 import { TextViewer } from "./TextViewer";
 import { MediaViewer } from "./MediaViewer";
 
-// Dynamically import PdfCanvas with SSR disabled to prevent server-side canvas/window errors
-// Includes retry logic for transient dynamic chunk loading failures
 const DynamicPdfCanvas = dynamic(
   () =>
     import("./PdfCanvas")
       .then((mod) => mod.PdfCanvas)
-      .catch((err) => {
-        console.warn("Retrying PdfCanvas chunk import...", err);
-        return import("./PdfCanvas").then((mod) => mod.PdfCanvas);
-      }),
+      .catch(() => import("./PdfCanvas").then((mod) => mod.PdfCanvas)),
   {
     ssr: false,
     loading: () => (
-      <div className="h-full flex flex-col items-center justify-center space-y-2 text-slate-400">
-        <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
+      <div className="h-full flex flex-col items-center justify-center space-y-2 text-ink-muted">
+        <Loader2 className="w-6 h-6 animate-spin text-accent" />
         <span className="text-xs">Initializing PDF engine...</span>
       </div>
     ),
@@ -52,10 +44,10 @@ class PdfErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="h-full flex flex-col items-center justify-center p-6 text-center text-slate-400">
-          <AlertCircle className="w-8 h-8 text-amber-400 mb-2 opacity-80" />
-          <p className="text-xs font-semibold text-amber-300">PDF Viewer Notice</p>
-          <p className="text-[11px] text-slate-500 mt-1 max-w-sm">
+        <div className="h-full flex flex-col items-center justify-center p-6 text-center text-ink-secondary">
+          <AlertCircle className="w-8 h-8 text-amber-500 mb-2" />
+          <p className="text-xs font-semibold text-ink-primary">PDF Viewer Notice</p>
+          <p className="text-[11px] text-ink-muted mt-1 max-w-sm">
             {this.state.error?.message?.includes("chunk")
               ? "A fresh version of the PDF engine was compiled. Please refresh to load."
               : this.state.error?.message || "Failed to load PDF engine."}
@@ -65,7 +57,7 @@ class PdfErrorBoundary extends React.Component<
               this.setState({ hasError: false, error: null });
               window.location.reload();
             }}
-            className="mt-3 px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-md border border-slate-700 transition-colors"
+            className="mt-3 px-3 py-1.5 bg-elevated hover:bg-subtle text-ink-primary text-xs rounded-lg border border-hairline transition-colors"
           >
             Refresh Viewer
           </button>
@@ -82,6 +74,7 @@ interface DocumentViewerProps {
   textHighlights?: TextHighlight[];
   mediaSeek?: MediaSeek | null;
   initialPage?: number;
+  onClearHighlights?: () => void;
 }
 
 export function DocumentViewer({
@@ -90,12 +83,12 @@ export function DocumentViewer({
   textHighlights = [],
   mediaSeek = null,
   initialPage = 1,
+  onClearHighlights,
 }: DocumentViewerProps) {
   const [viewUrl, setViewUrl] = useState<string | null>(null);
   const [loadingUrl, setLoadingUrl] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch viewUrl for PDF and Image sources that require presigned S3 URLs
   useEffect(() => {
     let isCancelled = false;
 
@@ -116,7 +109,6 @@ export function DocumentViewer({
         }
       } catch (err: any) {
         if (!isCancelled) {
-          console.error("Failed to get source view URL:", err);
           setError(err.message || "Failed to load document view URL");
         }
       } finally {
@@ -135,66 +127,80 @@ export function DocumentViewer({
 
   if (!source) {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500">
-        <FileText className="w-8 h-8 text-slate-600 mb-2 opacity-40" />
-        <p className="text-xs font-medium text-slate-400">No source selected</p>
-        <p className="text-[11px] text-slate-500 mt-1 max-w-[200px]">
-          Click on a source in the left panel to inspect and preview.
+      <div className="h-full flex flex-col items-center justify-center text-center p-6 text-ink-muted">
+        <div className="h-11 w-11 rounded-xl bg-elevated border border-hairline flex items-center justify-center mb-3">
+          <FileText className="w-5 h-5" />
+        </div>
+        <p className="text-xs font-semibold text-ink-primary">No source selected</p>
+        <p className="text-[11px] text-ink-muted mt-1 max-w-[220px]">
+          Click any source in the left dock or any citation pill in chat to inspect evidence.
         </p>
       </div>
     );
   }
 
-  // Type badge color styling
   const typeBadgeColors: Record<string, string> = {
-    pdf: "bg-red-500/10 text-red-400 border border-red-500/20",
-    docx: "bg-blue-500/10 text-blue-400 border border-blue-500/20",
-    pptx: "bg-orange-500/10 text-orange-400 border border-orange-500/20",
-    url: "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20",
-    youtube: "bg-red-500/10 text-red-400 border border-red-500/20",
-    audio: "bg-purple-500/10 text-purple-400 border border-purple-500/20",
-    text: "bg-slate-500/10 text-slate-400 border border-slate-500/20",
-    image: "bg-teal-500/10 text-teal-400 border border-teal-500/20",
+    pdf: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20",
+    docx: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20",
+    pptx: "bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20",
+    url: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20",
+    youtube: "bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20",
+    audio: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20",
+    text: "bg-elevated text-ink-secondary border border-hairline",
+    image: "bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20",
   };
 
   return (
     <div className="h-full flex flex-col">
-      {/* ── Unified Document Header ─────────────────────────────────────────── */}
-      <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/[0.08] flex-shrink-0">
-        <div className="min-w-0 flex-1 pr-2">
+      {/* Document Header */}
+      <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-hairline flex-shrink-0 gap-2">
+        <div className="min-w-0 flex-1">
           <span
-            className="text-xs font-semibold text-slate-200 truncate block"
+            className="text-xs font-semibold text-ink-primary truncate block"
             title={source.title}
           >
             {source.title}
           </span>
-          <span className="text-[10px] text-slate-400">
-            Status: <span className="text-emerald-400 capitalize">{source.status}</span>
+          <span className="text-[11px] text-ink-muted capitalize">
+            Status: <span className="text-emerald-600 dark:text-emerald-400 font-medium">{source.status}</span>
           </span>
         </div>
-        <span
-          className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded font-mono ${
-            typeBadgeColors[source.type] || "bg-white/[0.06] text-slate-400"
-          }`}
-        >
-          {source.type}
-        </span>
+
+        <div className="flex items-center gap-1.5 flex-shrink-0">
+          {viewUrl && (
+            <a
+              href={viewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-1.5 rounded-lg border border-hairline bg-elevated/60 hover:bg-elevated text-ink-secondary hover:text-ink-primary transition-colors"
+              title="Open raw source in new tab"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
+          <span
+            className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded-md font-mono ${
+              typeBadgeColors[source.type] || "bg-elevated text-ink-secondary"
+            }`}
+          >
+            {source.type}
+          </span>
+        </div>
       </div>
 
-      {/* ── Multi-Format Viewer Body ─────────────────────────────────────────── */}
+      {/* Viewer Body */}
       <div className="flex-1 min-h-0 overflow-hidden">
-        {/* PDF Viewer */}
-        {source.type === "pdf" && (
-          loadingUrl ? (
-            <div className="h-full flex flex-col items-center justify-center space-y-2 text-slate-400">
-              <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
+        {source.type === "pdf" &&
+          (loadingUrl ? (
+            <div className="h-full flex flex-col items-center justify-center space-y-2 text-ink-muted">
+              <Loader2 className="w-6 h-6 animate-spin text-accent" />
               <span className="text-xs">Preparing document viewer...</span>
             </div>
           ) : error ? (
-            <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
-              <AlertCircle className="w-8 h-8 text-rose-400 mb-2 opacity-80" />
-              <p className="text-xs font-semibold text-rose-300">Unable to load document</p>
-              <p className="text-[11px] text-slate-500 mt-1">{error}</p>
+            <div className="h-full flex flex-col items-center justify-center text-center p-6 text-ink-secondary">
+              <AlertCircle className="w-8 h-8 text-rose-500 mb-2" />
+              <p className="text-xs font-semibold text-rose-500">Unable to load document</p>
+              <p className="text-[11px] text-ink-muted mt-1">{error}</p>
             </div>
           ) : (
             <PdfErrorBoundary>
@@ -202,59 +208,39 @@ export function DocumentViewer({
                 fileUrl={viewUrl}
                 highlights={highlights}
                 initialPage={initialPage}
+                onClearHighlights={onClearHighlights}
               />
             </PdfErrorBoundary>
-          )
-        )}
+          ))}
 
-        {/* Text / DOCX / URL / PPTX Viewer with Character-Span Highlighting */}
-        {(source.type === "docx" ||
-          source.type === "url" ||
-          source.type === "text" ||
-          source.type === "pptx") && (
-          <TextViewer
-            source={source}
-            highlights={textHighlights}
-          />
-        )}
-
-        {/* YouTube & Audio Player with Timestamp Seeking */}
-        {(source.type === "youtube" || source.type === "audio") && (
-          <MediaViewer
-            source={source}
-            seek={mediaSeek}
-          />
-        )}
-
-        {/* Image Viewer */}
-        {source.type === "image" && (
-          loadingUrl ? (
-            <div className="h-full flex flex-col items-center justify-center space-y-2 text-slate-400">
-              <Loader2 className="w-6 h-6 animate-spin text-teal-400" />
-              <span className="text-xs">Loading image...</span>
+        {source.type === "image" &&
+          (loadingUrl ? (
+            <div className="h-full flex items-center justify-center text-ink-muted">
+              <Loader2 className="w-6 h-6 animate-spin text-accent" />
             </div>
-          ) : error ? (
-            <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
-              <AlertCircle className="w-8 h-8 text-rose-400 mb-2 opacity-80" />
-              <p className="text-xs font-semibold text-rose-300">Unable to load image</p>
-              <p className="text-[11px] text-slate-500 mt-1">{error}</p>
+          ) : viewUrl ? (
+            <div className="h-full flex flex-col items-center justify-center bg-elevated/50 rounded-xl border border-hairline p-4 overflow-auto">
+              <img
+                src={viewUrl}
+                alt={source.title}
+                className="max-w-full max-h-full object-contain rounded-lg shadow-panel"
+              />
             </div>
           ) : (
-            <div className="h-full flex items-center justify-center p-4 bg-[#090a0f]/90 overflow-auto">
-              {viewUrl ? (
-                <img
-                  src={viewUrl}
-                  alt={source.title}
-                  className="max-h-full max-w-full object-contain rounded-lg shadow-2xl border border-white/[0.08]"
-                />
-              ) : (
-                <div className="text-center p-6 text-slate-500">
-                  <ImageIcon className="w-12 h-12 text-slate-600 mx-auto mb-2 opacity-40" />
-                  <p className="text-xs font-medium text-slate-400">No image URL available</p>
-                </div>
-              )}
+            <div className="h-full flex flex-col items-center justify-center text-ink-muted text-xs">
+              Unable to load image preview
             </div>
-          )
+          ))}
+
+        {(source.type === "docx" ||
+          source.type === "pptx" ||
+          source.type === "url" ||
+          source.type === "text") && (
+          <TextViewer source={source} highlights={textHighlights} />
+        )}
+
+        {(source.type === "youtube" || source.type === "audio") && (
+          <MediaViewer source={source} seek={mediaSeek} />
         )}
       </div>
     </div>
