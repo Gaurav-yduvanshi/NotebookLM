@@ -22,26 +22,21 @@ export const StreamdownRenderer: React.FC<StreamdownRendererProps> = ({
   citations = [],
   onCitationClick,
 }) => {
-  // 1. Math plugin with single-dollar inline support ($E=mc^2$) as well as display ($$...$$)
   const mathPlugin = useMemo(
     () => createMathPlugin({ singleDollarTextMath: true }),
     []
   );
 
-  // 2. Plugins bundle: code (Shiki syntax highlighting), math (KaTeX), cjk (typography)
-  // Extensible: future addition of mermaid: import { mermaid } from "@streamdown/mermaid"
   const plugins = useMemo(
     () => ({ code, math: mathPlugin, cjk }),
     [mathPlugin]
   );
 
-  // 3. Preserve default Remark plugins (GFM tables, strikethrough, autolinks, footnotes)
   const remarkPlugins = useMemo(
     () => [...Object.values(defaultRemarkPlugins), remarkCitations],
     []
   );
 
-  // 4. Custom security-hardened components
   const components = useMemo(
     () => ({
       citation: (props: any) => {
@@ -63,7 +58,7 @@ export const StreamdownRenderer: React.FC<StreamdownRendererProps> = ({
             href={safeHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-blue-400 hover:text-blue-300 underline underline-offset-2 transition-colors font-medium"
+            className="text-accent hover:underline underline-offset-2 transition-colors font-medium"
           >
             {children}
           </a>
@@ -71,7 +66,7 @@ export const StreamdownRenderer: React.FC<StreamdownRendererProps> = ({
       },
       img: ({ src, alt, ...props }: any) => {
         if (!src || !/^https:\/\//i.test(src)) {
-          return null; // Block insecure / tracker images
+          return null;
         }
         return (
           <img
@@ -79,7 +74,7 @@ export const StreamdownRenderer: React.FC<StreamdownRendererProps> = ({
             src={src}
             alt={alt || "Image"}
             loading="lazy"
-            className="rounded-lg max-w-full h-auto border border-white/10"
+            className="rounded-xl max-w-full h-auto border border-hairline"
           />
         );
       },
@@ -88,7 +83,7 @@ export const StreamdownRenderer: React.FC<StreamdownRendererProps> = ({
   );
 
   return (
-    <div className="streamdown-chat-wrapper prose prose-invert prose-xs max-w-none text-slate-200">
+    <div className="streamdown-chat-wrapper max-w-none">
       <Streamdown
         mode="streaming"
         animated

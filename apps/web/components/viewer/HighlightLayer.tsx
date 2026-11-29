@@ -82,15 +82,15 @@ export function HighlightLayer({
             {/* ── Tooltip Quote Preview on Hover ────────────────────────────── */}
             {(isHovered || isActive) && hl.quote && (
               <div
-                className="absolute left-1/2 -bottom-2 transform -translate-x-1/2 translate-y-full z-30 pointer-events-none w-64 max-w-xs bg-slate-900/95 border border-slate-700/80 rounded-lg p-2.5 shadow-2xl backdrop-blur-sm text-left"
+                className="absolute left-1/2 -bottom-2 transform -translate-x-1/2 translate-y-full z-30 pointer-events-none w-64 max-w-xs bg-panel/95 border border-hairline rounded-xl p-2.5 shadow-xl backdrop-blur-md text-left"
               >
                 <div className="flex items-center space-x-1.5 mb-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-ping" />
-                  <span className="text-[10px] font-mono font-semibold text-blue-300">
+                  <span className="w-1.5 h-1.5 rounded-full bg-accent animate-ping" />
+                  <span className="text-[10px] font-mono font-semibold text-accent">
                     Source Evidence {hl.label ? `[${hl.label}]` : ""} &bull; Page {hl.page}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-200 line-clamp-3 leading-relaxed font-sans">
+                <p className="text-[11px] text-ink-primary line-clamp-3 leading-relaxed font-sans">
                   &ldquo;{hl.quote}&rdquo;
                 </p>
               </div>
