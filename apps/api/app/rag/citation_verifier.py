@@ -129,13 +129,31 @@ class CitationVerificationResult:
         """Normalize bboxes to standard [[x0, y0, x1, y1]] float arrays."""
         if not self.bboxes:
             return []
-        result: list[list[float]] = []
+        page_rects: list[list[float]] = []
+        fallback_rects: list[list[float]] = []
         for b in self.bboxes:
+            rect: list[float] | None = None
             if isinstance(b, dict) and "x0" in b:
-                result.append([float(b["x0"]), float(b["y0"]), float(b["x1"]), float(b["y1"])])
+                rect = [float(b["x0"]), float(b["y0"]), float(b["x1"]), float(b["y1"])]
+            elif (
+                isinstance(b, dict)
+                and isinstance(b.get("rect"), (list, tuple))
+                and len(b["rect"]) >= 4
+            ):
+                rect = [float(x) for x in b["rect"][:4]]
             elif isinstance(b, (list, tuple)) and len(b) >= 4:
-                result.append([float(x) for x in b[:4]])
-        return result
+                rect = [float(x) for x in b[:4]]
+
+            if rect is not None:
+                fallback_rects.append(rect)
+                if not (
+                    isinstance(b, dict)
+                    and "page" in b
+                    and self.page is not None
+                    and b["page"] != self.page
+                ):
+                    page_rects.append(rect)
+        return page_rects or fallback_rects
 
     def to_db_dict(self) -> dict[str, Any]:
         """Format dictionary for persistence in PostgreSQL messages.citations."""
