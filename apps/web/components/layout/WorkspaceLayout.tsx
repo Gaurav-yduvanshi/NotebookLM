@@ -1,46 +1,220 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useRouter } from "next/navigation";
+import { useTheme } from "next-themes";
 import {
+  Group,
+  Panel,
+  Separator,
+  usePanelRef,
+} from "react-resizable-panels";
+import { toast } from "sonner";
+import {
+  Send,
   Plus,
+  Sparkles,
+  Loader2,
+  ShieldCheck,
+  AlertTriangle,
+  Bot,
+  User as UserIcon,
+  Copy,
+  Check,
+  Square,
+  ArrowDown,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
-  Sparkles,
-  Send,
-  Headphones,
-  BookOpen,
-  FileQuestion,
-  Clock,
-  Layers,
+  Maximize2,
+  Minimize2,
+  Eye,
   FileText,
-  ChevronRight,
-  User,
+  MessageSquarePlus,
+  MessageSquare,
 } from "lucide-react";
-import { Header } from "./Header";
-import { SourceList } from "../sources/SourceList";
-import { UploadModal } from "../sources/UploadModal";
-import { DocumentViewer } from "../viewer/DocumentViewer";
 import {
+  Artifact,
+  ArtifactKind,
+  ChatMessage,
+  Citation,
+  MediaSeek,
   Notebook,
   Source,
-  Citation,
+  SourceStatus,
   TextHighlight,
-  MediaSeek,
-  ChatMessage,
   TTSProviderName,
 } from "../../lib/types";
-import { type BoundingBoxHighlight } from "../viewer/HighlightLayer";
-import { api } from "../../lib/api";
-import { StreamdownRenderer } from "../chat/StreamdownRenderer";
+import type { BoundingBoxHighlight } from "../viewer/PdfCanvas";
+import { api, UnauthorizedError } from "../../lib/api";
+import { Header } from "./Header";
+import { CommandPalette } from "./CommandPalette";
+import { SourceList } from "../sources/SourceList";
+import { UploadModal } from "../sources/UploadModal";
 import { StudioPanel } from "../studio/StudioPanel";
+import { DocumentViewer } from "../viewer/DocumentViewer";
+import { StreamdownRenderer } from "../chat/StreamdownRenderer";
+import { MiniAudioBar } from "../studio/MiniAudioBar";
 
 interface WorkspaceLayoutProps {
   notebook: Notebook;
   sources: Source[];
-  onRefreshSources: () => Promise<void>;
-  onRenameNotebook: (newTitle: string) => Promise<void>;
+  onRefreshSources: () => Promise<void> | void;
+  onRenameNotebook?: (newTitle: string) => Promise<void>;
+}
+
+type RightTab = "studio" | "viewer";
+type MobileTab = "sources" | "chat" | "studio" | "viewer";
+
+const PROCESSING_STATUSES = new Set<SourceStatus>([
+  "pending_upload",
+  "queued",
+  "parsing",
+  "ocr",
+  "chunking",
+  "embedding",
+  "summarizing",
+]);
+
+const STARTER_PROMPTS = [
+  "Summarize the core ideas across my selected sources.",
+  "Compare key arguments and highlight any methodological trade-offs.",
+  "Break down technical terms, formulas, or core steps with citations.",
+  "List the most important takeaways and open questions to investigate.",
+];
+
+/** Convert raw citation bounding boxes (array or object shape) into normalized viewer highlights. */
+function normalizePdfHighlights(
+  rawBboxes: unknown,
+  page: number,
+  quote: string | undefined,
+  markerNum: number
+): BoundingBoxHighlight[] {
+  if (!rawBboxes) return [];
+  const label = `[${markerNum}]`;
+
+  const toHighlight = (item: unknown, idx: number): BoundingBoxHighlight | null => {
+    if (Array.isArray(item) && item.length >= 4) {
+      return {
+        id: `cit-${markerNum}-${idx}`,
+        page,
+        rect: [
+          Number(item[0]),
+          Number(item[1]),
+          Number(item[2]),
+          Number(item[3]),
+        ],
+        quote,
+        label,
+        active: true,
+      };
+    }
+    if (
+      item &&
+      typeof item === "object" &&
+      "x0" in item &&
+      "y0" in item &&
+      "x1" in item &&
+      "y1" in item
+    ) {
+      const box = item as Record<string, unknown>;
+      return {
+        id: `cit-${markerNum}-${idx}`,
+        page,
+        rect: [
+          Number(box.x0),
+          Number(box.y0),
+          Number(box.x1),
+          Number(box.y1),
+        ],
+        quote,
+        label,
+        active: true,
+      };
+    }
+    return null;
+  };
+
+  if (
+    Array.isArray(rawBboxes) &&
+    rawBboxes.length === 4 &&
+    typeof rawBboxes[0] === "number"
+  ) {
+    const single = toHighlight(rawBboxes, 0);
+    return single ? [single] : [];
+  }
+
+  if (Array.isArray(rawBboxes)) {
+    return rawBboxes
+      .map((item, idx) => toHighlight(item, idx))
+      .filter((hl): hl is BoundingBoxHighlight => hl !== null);
+  }
+
+  return [];
+}
+
+/** Generate contextual follow-up prompt pills after a completed assistant reply. */
+function buildFollowUpSuggestions(
+  lastReply: string,
+  readySources: Source[]
+): string[] {
+  const suggestions = [
+    "Walk through this step by step with concrete examples from the sources.",
+    "Which specific passages or citations provide the strongest evidence?",
+  ];
+  if (lastReply.length > 400) {
+    suggestions.push("Condense this into crisp bullet points for quick review.");
+  } else if (readySources.length > 1) {
+    suggestions.push("How do the other selected sources compare on this point?");
+  } else {
+    suggestions.push("What edge cases or limitations should I watch out for?");
+  }
+  return suggestions;
+}
+
+/** Format conversation messages into downloadable Markdown with citation footnotes. */
+function buildConversationMarkdown(
+  notebookTitle: string,
+  messages: ChatMessage[],
+  sourceById: Map<string, Source>
+): string {
+  const lines: string[] = [
+    `# ${notebookTitle}`,
+    "",
+    `_Exported from NotebookLM Research Studio on ${new Date().toLocaleString()}_`,
+    "",
+    "---",
+    "",
+  ];
+
+  for (const msg of messages) {
+    if (!msg.content.trim()) continue;
+    lines.push(msg.role === "user" ? "## Question" : "## Grounded Answer");
+    lines.push("");
+    lines.push(msg.content.trim());
+    if (msg.citations && msg.citations.length > 0) {
+      lines.push("");
+      lines.push("**Citations:**");
+      for (const cit of msg.citations) {
+        const srcTitle = cit.source_id
+          ? sourceById.get(cit.source_id)?.title || "Source"
+          : "Source";
+        const loc = cit.page
+          ? `Page ${cit.page}`
+          : cit.timestamp_start !== undefined
+          ? `@ ${Math.floor(cit.timestamp_start)}s`
+          : "";
+        const snippet = cit.quote ? ` — "${cit.quote}"` : "";
+        lines.push(`- [${cit.marker}] ${srcTitle}${loc ? ` (${loc})` : ""}${snippet}`);
+      }
+    }
+    lines.push("");
+    lines.push("---");
+    lines.push("");
+  }
+
+  return lines.join("\n");
 }
 
 export function WorkspaceLayout({
@@ -49,225 +223,610 @@ export function WorkspaceLayout({
   onRefreshSources,
   onRenameNotebook,
 }: WorkspaceLayoutProps) {
-  // Panel collapse states
-  const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  const router = useRouter();
+  const { resolvedTheme, setTheme } = useTheme();
 
-  // Right panel active tab: "studio" | "viewer"
-  const [rightTab, setRightTab] = useState<"studio" | "viewer">("studio");
+  // Resizable panel refs
+  const leftPanelRef = usePanelRef();
+  const rightPanelRef = usePanelRef();
+  const [isLeftCollapsed, setIsLeftCollapsed] = useState(false);
+  const [isRightCollapsed, setIsRightCollapsed] = useState(false);
+  const [isRightExpanded, setIsRightExpanded] = useState(false);
 
-  // Upload modal state
-  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  // Responsive viewport mode
+  const [isDesktop, setIsDesktop] = useState(true);
+  const [mobileTab, setMobileTab] = useState<MobileTab>("chat");
 
-  // Source selection for grounding (all selected by default)
+  // Sources & Upload state
+  const [liveSources, setLiveSources] = useState<Source[]>(sources);
   const [selectedSourceIds, setSelectedSourceIds] = useState<Set<string>>(
-    () => new Set(sources.map((s) => s.id))
+    () => new Set(sources.filter((s) => s.status === "ready").map((s) => s.id))
   );
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [droppedFiles, setDroppedFiles] = useState<File[]>([]);
+  const knownSourceIdsRef = useRef<Set<string>>(new Set(sources.map((s) => s.id)));
+  const eventSourcesRef = useRef<Map<string, EventSource>>(new Map());
 
-  // Active source for document viewer
-  const [activeSource, setActiveSource] = useState<Source | null>(
-    sources.length > 0 ? sources[0] : null
+  // Right inspector & source viewer state
+  const [rightTab, setRightTab] = useState<RightTab>("studio");
+  const [activeViewerSource, setActiveViewerSource] = useState<Source | null>(
+    () => sources.find((s) => s.status === "ready") || null
   );
-
-  // Active highlights and page navigation for DocumentViewer
   const [activeHighlights, setActiveHighlights] = useState<BoundingBoxHighlight[]>([]);
   const [activeTextHighlights, setActiveTextHighlights] = useState<TextHighlight[]>([]);
   const [activeMediaSeek, setActiveMediaSeek] = useState<MediaSeek | null>(null);
   const [initialViewerPage, setInitialViewerPage] = useState<number>(1);
 
-  // Chat & Studio Audio Sync state
-  const [question, setQuestion] = useState("");
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [selectedTtsProvider, setSelectedTtsProvider] = useState<TTSProviderName>("kokoro");
+  // Studio coordination state
   const [studioRefreshTrigger, setStudioRefreshTrigger] = useState(0);
   const [focusArtifactId, setFocusArtifactId] = useState<string | null>(null);
+  const [externalArtifactToOpen, setExternalArtifactToOpen] = useState<Artifact | null>(null);
+  const [selectedTtsProvider, setSelectedTtsProvider] =
+    useState<TTSProviderName>("kokoro");
 
-  // Load prior messages if any exist
-  React.useEffect(() => {
-    api.getMessages(notebook.id)
-      .then((msgs: any) => {
-        if (msgs && msgs.length > 0) {
-          setMessages(
-            msgs.map((m: any) => ({
-              id: m.id,
-              role: m.role,
-              content: m.content,
-              citations: m.citations || [],
-              status: "completed" as const,
-              artifact_id: m.usage?.artifact_id,
-              artifact_kind: m.usage?.kind,
-            }))
-          );
-          if (msgs[0].conversation_id) {
-            setConversationId(msgs[0].conversation_id);
-          }
-        }
-      })
-      .catch((e) => console.debug("No prior messages loaded:", e));
-  }, [notebook.id]);
+  // Command Palette & UI helpers
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
 
-  // Live sources state with active SSE stream bindings
-  const [liveSources, setLiveSources] = useState<Source[]>(sources);
-  const activeStreams = React.useRef<Map<string, EventSource>>(new Map());
+  // Chat state
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [conversationId, setConversationId] = useState<string | undefined>(undefined);
+  const [inputValue, setInputValue] = useState("");
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [loadingMessages, setLoadingMessages] = useState(true);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [showScrollDown, setShowScrollDown] = useState(false);
 
-  React.useEffect(() => {
-    setLiveSources(sources);
-  }, [sources]);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const chatContainerRef = useRef<HTMLDivElement>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Update selected sources when new sources arrive
-  React.useEffect(() => {
-    setSelectedSourceIds((prev) => {
-      const next = new Set(prev);
-      sources.forEach((s) => {
-        if (!prev.has(s.id)) next.add(s.id);
-      });
-      return next;
-    });
-    if (!activeSource && sources.length > 0) {
-      setActiveSource(sources[0]);
+  // Track responsive breakpoint without mounting duplicate heavy panels
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+    const sync = () => setIsDesktop(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  // Load persisted TTS preference
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("notebooklm_tts_provider");
+      if (saved && ["kokoro", "openai", "edge", "nvidia", "mock"].includes(saved)) {
+        setSelectedTtsProvider(saved as TTSProviderName);
+      }
+    } catch {
+      // Ignore storage access failures
     }
+  }, []);
+
+  const handleTtsProviderChange = useCallback((provider: TTSProviderName) => {
+    setSelectedTtsProvider(provider);
+    try {
+      localStorage.setItem("notebooklm_tts_provider", provider);
+    } catch {
+      // Ignore storage access failures
+    }
+  }, []);
+
+  // Keep liveSources and auto-selection synced with incoming prop refreshes
+  useEffect(() => {
+    setLiveSources(sources);
+
+    const newReadyIds: string[] = [];
+    for (const s of sources) {
+      if (!knownSourceIdsRef.current.has(s.id)) {
+        knownSourceIdsRef.current.add(s.id);
+        if (s.status === "ready") {
+          newReadyIds.push(s.id);
+        }
+      }
+    }
+    if (newReadyIds.length > 0) {
+      setSelectedSourceIds((prev) => {
+        const next = new Set(prev);
+        for (const id of newReadyIds) next.add(id);
+        return next;
+      });
+    }
+
+    setActiveViewerSource((current) => {
+      if (current) {
+        const updated = sources.find((s) => s.id === current.id);
+        if (updated) return updated;
+      }
+      return sources.find((s) => s.status === "ready") || null;
+    });
   }, [sources]);
 
-  // Listen for live SSE progress events on active processing sources
-  React.useEffect(() => {
-    const processingSources = liveSources.filter((s) =>
-      ["pending_upload", "queued", "parsing", "chunking", "embedding", "summarizing"].includes(s.status)
+  // Subscribe to per-source SSE streams only for active processing sources
+  useEffect(() => {
+    const activeIds = new Set(
+      liveSources.filter((s) => PROCESSING_STATUSES.has(s.status)).map((s) => s.id)
     );
 
-    processingSources.forEach((s) => {
-      if (activeStreams.current.has(s.id)) return;
-
-      try {
-        const es = new EventSource(api.getSourceEventsUrl(s.id), { withCredentials: true });
-        activeStreams.current.set(s.id, es);
-
-        const handleProgress = (event: MessageEvent) => {
-          try {
-            const data = JSON.parse(event.data);
-            setLiveSources((prev) =>
-              prev.map((item) =>
-                item.id === s.id
-                  ? {
-                      ...item,
-                      status: data.status || item.status,
-                      processed_units:
-                        data.processed_units !== undefined ? data.processed_units : item.processed_units,
-                      total_units:
-                        data.total_units !== undefined ? data.total_units : item.total_units,
-                      error: data.error !== undefined ? data.error : item.error,
-                    }
-                  : item
-              )
-            );
-          } catch (e) {
-            console.debug("SSE parse error", e);
-          }
-        };
-
-        const handleTerminal = (event: MessageEvent) => {
-          handleProgress(event);
-          es.close();
-          activeStreams.current.delete(s.id);
-          onRefreshSources();
-        };
-
-        es.addEventListener("source.parsing", handleProgress);
-        es.addEventListener("source.progress", handleProgress);
-        es.addEventListener("source.ready", handleTerminal);
-        es.addEventListener("source.failed", handleTerminal);
-
-        es.onerror = (e) => {
-          console.debug("SSE stream notice for source", s.id, e);
-        };
-      } catch (e) {
-        console.debug("SSE subscription error:", e);
-      }
-    });
-
-    // Cleanup streams for sources that are no longer processing
-    const processingIds = new Set(processingSources.map((s) => s.id));
-    activeStreams.current.forEach((es, id) => {
-      if (!processingIds.has(id)) {
+    // Close EventSources that are no longer processing
+    for (const [id, es] of eventSourcesRef.current.entries()) {
+      if (!activeIds.has(id)) {
         es.close();
-        activeStreams.current.delete(id);
+        eventSourcesRef.current.delete(id);
       }
-    });
+    }
+
+    // Open EventSources for newly processing sources
+    for (const src of liveSources) {
+      if (!activeIds.has(src.id) || eventSourcesRef.current.has(src.id)) {
+        continue;
+      }
+
+      const es = new EventSource(api.getSourceEventsUrl(src.id));
+      eventSourcesRef.current.set(src.id, es);
+
+      const handleUpdate = (rawData: string, terminalStatus?: SourceStatus) => {
+        try {
+          const payload = JSON.parse(rawData);
+          const nextStatus = (terminalStatus || payload.status || src.status) as SourceStatus;
+
+          setLiveSources((prev) =>
+            prev.map((item) =>
+              item.id === src.id
+                ? {
+                    ...item,
+                    status: nextStatus,
+                    processed_units:
+                      payload.processed_units ?? item.processed_units,
+                    total_units: payload.total_units ?? item.total_units,
+                    error: payload.error ?? item.error,
+                  }
+                : item
+            )
+          );
+
+          if (nextStatus === "ready" || nextStatus === "failed") {
+            es.close();
+            eventSourcesRef.current.delete(src.id);
+            if (nextStatus === "ready") {
+              setSelectedSourceIds((prev) => {
+                const next = new Set(prev);
+                next.add(src.id);
+                return next;
+              });
+            }
+            Promise.resolve(onRefreshSources()).catch(() => {});
+          }
+        } catch {
+          // Ignore malformed SSE packets
+        }
+      };
+
+      es.addEventListener("source.progress", (e) => {
+        handleUpdate((e as MessageEvent).data);
+      });
+      es.addEventListener("source.ready", (e) => {
+        handleUpdate((e as MessageEvent).data, "ready");
+      });
+      es.addEventListener("source.failed", (e) => {
+        handleUpdate((e as MessageEvent).data, "failed");
+      });
+      es.onmessage = (e) => {
+        handleUpdate(e.data);
+      };
+      es.onerror = () => {
+        // Browser will automatically reconnect or terminal cleanup will close it
+      };
+    }
   }, [liveSources, onRefreshSources]);
 
-  // Cleanup all streams on unmount
-  React.useEffect(() => {
+  // Cleanup all EventSources & active chat stream on unmount
+  useEffect(() => {
+    const map = eventSourcesRef.current;
     return () => {
-      activeStreams.current.forEach((es) => es.close());
-      activeStreams.current.clear();
+      for (const es of map.values()) {
+        es.close();
+      }
+      map.clear();
+      abortControllerRef.current?.abort();
     };
   }, []);
 
-  const handleToggleSourceSelect = (sourceId: string) => {
-    setSelectedSourceIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(sourceId)) {
-        next.delete(sourceId);
-      } else {
-        next.add(sourceId);
+  // Load initial chat history for this notebook
+  useEffect(() => {
+    let cancelled = false;
+    async function loadMessages() {
+      try {
+        setLoadingMessages(true);
+        const history = await api.getMessages(notebook.id);
+        if (cancelled) return;
+        const normalized: ChatMessage[] = history.map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          created_at: m.created_at,
+          citations: m.citations || [],
+          status: m.status || "completed",
+          artifact_id: m.artifact_id,
+          artifact_kind: m.artifact_kind,
+        }));
+        setMessages(normalized);
+        const lastWithConv = [...history]
+          .reverse()
+          .find((m) => typeof m.conversation_id === "string" && m.conversation_id);
+        if (lastWithConv?.conversation_id) {
+          setConversationId(lastWithConv.conversation_id);
+        }
+      } catch (err: any) {
+        if (err instanceof UnauthorizedError) {
+          router.replace("/login");
+          return;
+        }
+        toast.error(err.message || "Failed to load conversation history");
+      } finally {
+        if (!cancelled) setLoadingMessages(false);
       }
-      return next;
-    });
-  };
-
-  const handleSelectAllSources = () => {
-    setSelectedSourceIds(new Set(sources.map((s) => s.id)));
-  };
-
-  const handleDeselectAllSources = () => {
-    setSelectedSourceIds(new Set());
-  };
-
-  const handleDeleteSource = async (sourceId: string) => {
-    try {
-      await api.deleteSource(sourceId);
-      if (activeSource?.id === sourceId) {
-        setActiveSource(null);
-      }
-      await onRefreshSources();
-    } catch (err) {
-      console.error("Failed to delete source:", err);
     }
+    loadMessages();
+    return () => {
+      cancelled = true;
+    };
+  }, [notebook.id, router]);
+
+  // Smart auto-scroll behavior
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
+    chatEndRef.current?.scrollIntoView({ behavior, block: "end" });
+    setAutoScroll(true);
+    setShowScrollDown(false);
+  }, []);
+
+  useEffect(() => {
+    if (autoScroll) {
+      chatEndRef.current?.scrollIntoView({
+        behavior: isStreaming ? "auto" : "smooth",
+        block: "end",
+      });
+    }
+  }, [messages, autoScroll, isStreaming]);
+
+  const handleChatScroll = () => {
+    const el = chatContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 80;
+    setAutoScroll(nearBottom);
+    setShowScrollDown(!nearBottom && messages.length > 0);
   };
 
-  const handleViewSource = (source: Source) => {
-    setActiveSource(source);
+  // Auto-grow prompt textarea
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [inputValue]);
+
+  const sourceById = useMemo(
+    () => new Map(liveSources.map((s) => [s.id, s])),
+    [liveSources]
+  );
+
+  const readySources = useMemo(
+    () => liveSources.filter((s) => s.status === "ready"),
+    [liveSources]
+  );
+
+  const selectedReadyCount = useMemo(
+    () => readySources.filter((s) => selectedSourceIds.has(s.id)).length,
+    [readySources, selectedSourceIds]
+  );
+
+  // Panel controls
+  const ensureRightPanelOpen = useCallback((tab?: RightTab) => {
+    if (tab) setRightTab(tab);
+    if (rightPanelRef.current?.isCollapsed()) {
+      rightPanelRef.current.expand();
+    }
+  }, [rightPanelRef]);
+
+  const handleToggleLeftPanel = useCallback(() => {
+    const panel = leftPanelRef.current;
+    if (!panel) return;
+    if (panel.isCollapsed()) {
+      panel.expand();
+    } else {
+      panel.collapse();
+    }
+  }, [leftPanelRef]);
+
+  const handleToggleRightPanel = useCallback(() => {
+    const panel = rightPanelRef.current;
+    if (!panel) return;
+    if (panel.isCollapsed()) {
+      panel.expand();
+    } else {
+      panel.collapse();
+    }
+  }, [rightPanelRef]);
+
+  const handleToggleRightExpand = useCallback(() => {
+    const next = !isRightExpanded;
+    setIsRightExpanded(next);
+    if (rightPanelRef.current) {
+      if (rightPanelRef.current.isCollapsed()) {
+        rightPanelRef.current.expand();
+      }
+      rightPanelRef.current.resize(next ? "58%" : "34%");
+    }
+  }, [isRightExpanded, rightPanelRef]);
+
+  // Source actions
+  const clearAllViewerHighlights = useCallback(() => {
     setActiveHighlights([]);
     setActiveTextHighlights([]);
     setActiveMediaSeek(null);
-    setRightTab("viewer");
-    if (!rightOpen) setRightOpen(true);
+  }, []);
+
+  const handleInspectSource = useCallback(
+    (source: Source) => {
+      setActiveViewerSource(source);
+      clearAllViewerHighlights();
+      setInitialViewerPage(1);
+      if (isDesktop) {
+        ensureRightPanelOpen("viewer");
+      } else {
+        setMobileTab("viewer");
+      }
+    },
+    [clearAllViewerHighlights, ensureRightPanelOpen, isDesktop]
+  );
+
+  const handleDeleteSource = async (sourceId: string) => {
+    await api.deleteSource(sourceId);
+    setSelectedSourceIds((prev) => {
+      const next = new Set(prev);
+      next.delete(sourceId);
+      return next;
+    });
+    if (activeViewerSource?.id === sourceId) {
+      setActiveViewerSource(null);
+      clearAllViewerHighlights();
+    }
+    await onRefreshSources();
+    toast.success("Source deleted");
   };
 
-  const handleSendMessage = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!question.trim() || isStreaming) return;
+  const handleReingestSource = async (sourceId: string) => {
+    try {
+      await api.reingestSource(sourceId);
+      toast.success("Source re-ingestion queued");
+      await onRefreshSources();
+    } catch (err: any) {
+      if (err instanceof UnauthorizedError) {
+        router.replace("/login");
+        return;
+      }
+      toast.error(err.message || "Failed to re-ingest source");
+    }
+  };
 
-    const userText = question.trim();
-    const tempUserId = `user-${Date.now()}`;
-    const tempAssistantId = `assistant-${Date.now()}`;
+  // Multi-format citation jump handler
+  const handleCitationClick = useCallback(
+    (citation: Citation, markerNum: number) => {
+      const targetSource = citation.source_id
+        ? sourceById.get(citation.source_id)
+        : readySources[0];
 
+      if (!targetSource) {
+        toast.info(`Citation [${markerNum}] references an unavailable source`);
+        return;
+      }
+
+      setActiveViewerSource(targetSource);
+      clearAllViewerHighlights();
+
+      const locatorType = citation.locator?.type || targetSource.type;
+
+      if (locatorType === "pdf") {
+        const targetPage = citation.locator?.page || citation.page || 1;
+        setInitialViewerPage(targetPage);
+        const bboxes = citation.locator?.bboxes || citation.bboxes;
+        const normalized = normalizePdfHighlights(
+          bboxes,
+          targetPage,
+          citation.quote,
+          markerNum
+        );
+        setActiveHighlights(normalized);
+        if (normalized.length === 0) {
+          toast.info(`Jumped to ${targetSource.title} • Page ${targetPage}`);
+        }
+      } else if (locatorType === "youtube" || locatorType === "audio") {
+        const startSec =
+          citation.locator?.timestamp_start ?? citation.timestamp_start ?? 0;
+        const endSec =
+          citation.locator?.timestamp_end ?? citation.timestamp_end;
+        setActiveMediaSeek({
+          id: `cit-${markerNum}`,
+          timestamp_start: Number(startSec),
+          timestamp_end: endSec !== undefined ? Number(endSec) : undefined,
+          label: `[${markerNum}]`,
+          quote: citation.quote,
+          autoPlay: true,
+        });
+      } else {
+        const charStart = citation.locator?.char_start ?? citation.char_start;
+        const charEnd = citation.locator?.char_end ?? citation.char_end;
+        if (charStart !== undefined && charEnd !== undefined) {
+          setActiveTextHighlights([
+            {
+              id: `cit-${markerNum}`,
+              char_start: Number(charStart),
+              char_end: Number(charEnd),
+              quote: citation.quote,
+              label: `[${markerNum}]`,
+              active: true,
+            },
+          ]);
+        } else if (citation.quote) {
+          setActiveTextHighlights([
+            {
+              id: `cit-${markerNum}`,
+              char_start: -1,
+              char_end: -1,
+              quote: citation.quote,
+              label: `[${markerNum}]`,
+              active: true,
+            },
+          ]);
+        }
+      }
+
+      if (isDesktop) {
+        ensureRightPanelOpen("viewer");
+      } else {
+        setMobileTab("viewer");
+      }
+    },
+    [
+      sourceById,
+      readySources,
+      clearAllViewerHighlights,
+      isDesktop,
+      ensureRightPanelOpen,
+    ]
+  );
+
+  // Studio helper actions
+  const handleQuickGenerateArtifact = async (kind: ArtifactKind) => {
+    try {
+      const selectedReadyIds = Array.from(selectedSourceIds).filter(
+        (id) => sourceById.get(id)?.status === "ready"
+      );
+      const res = await api.createArtifact(
+        notebook.id,
+        kind,
+        selectedReadyIds.length > 0 ? selectedReadyIds : undefined,
+        kind === "audio" ? { tts_provider: selectedTtsProvider } : undefined
+      );
+      setFocusArtifactId(res.artifact_id);
+      setStudioRefreshTrigger((n) => n + 1);
+      if (isDesktop) {
+        ensureRightPanelOpen("studio");
+      } else {
+        setMobileTab("studio");
+      }
+      toast.success("Studio synthesis started");
+    } catch (err: any) {
+      if (err instanceof UnauthorizedError) {
+        router.replace("/login");
+        return;
+      }
+      toast.error(err.message || "Failed to generate artifact");
+    }
+  };
+
+  const handleOpenArtifactFromBar = useCallback(
+    (artifact: Artifact) => {
+      setExternalArtifactToOpen(artifact);
+      if (isDesktop) {
+        ensureRightPanelOpen("studio");
+      } else {
+        setMobileTab("studio");
+      }
+    },
+    [isDesktop, ensureRightPanelOpen]
+  );
+
+  const handleOpenArtifactById = useCallback(
+    async (artifactId: string) => {
+      try {
+        const artifact = await api.getArtifact(artifactId);
+        handleOpenArtifactFromBar(artifact);
+      } catch (err: any) {
+        toast.error(err.message || "Failed to open studio artifact");
+      }
+    },
+    [handleOpenArtifactFromBar]
+  );
+
+  // Chat streaming & actions
+  const handleNewThread = useCallback(() => {
+    if (isStreaming) return;
+    setConversationId(undefined);
+    setMessages([]);
+    setInputValue("");
+    toast.success("Started a fresh conversation thread");
+  }, [isStreaming]);
+
+  const handleExportMarkdown = useCallback(() => {
+    const md = buildConversationMarkdown(notebook.title, messages, sourceById);
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const slug = notebook.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "");
+    a.href = url;
+    a.download = `${slug || "notebook"}-conversation.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("Conversation exported to Markdown");
+  }, [notebook.title, messages, sourceById]);
+
+  const handleCopyAnswer = async (msgId: string, content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedMessageId(msgId);
+      toast.success("Answer copied to clipboard");
+      setTimeout(() => setCopiedMessageId(null), 1600);
+    } catch {
+      toast.error("Failed to copy answer");
+    }
+  };
+
+  const sendQuestion = async (rawQuestion: string) => {
+    const question = rawQuestion.trim();
+    if (!question || isStreaming) return;
+
+    const userMsgId = `user-${Date.now()}`;
+    const assistantMsgId = `assistant-${Date.now() + 1}`;
+
+    setInputValue("");
+    setAutoScroll(true);
     setMessages((prev) => [
       ...prev,
-      { id: tempUserId, role: "user", content: userText, status: "completed" },
-      { id: tempAssistantId, role: "assistant", content: "", status: "streaming", citations: [] },
+      {
+        id: userMsgId,
+        role: "user",
+        content: question,
+        status: "completed",
+      },
+      {
+        id: assistantMsgId,
+        role: "assistant",
+        content: "",
+        citations: [],
+        status: "streaming",
+      },
     ]);
-    setQuestion("");
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setIsStreaming(true);
+
+    const activeReadyIds = Array.from(selectedSourceIds).filter(
+      (id) => sourceById.get(id)?.status === "ready"
+    );
 
     try {
       await api.streamChat(
         notebook.id,
         {
-          question: userText,
-          conversation_id: conversationId || undefined,
-          source_ids: Array.from(selectedSourceIds),
+          question,
+          conversation_id: conversationId,
+          source_ids: activeReadyIds.length > 0 ? activeReadyIds : undefined,
           tts_provider: selectedTtsProvider,
         },
         {
@@ -275,505 +834,719 @@ export function WorkspaceLayout({
             if (data.conversation_id) {
               setConversationId(data.conversation_id);
             }
-            if (data.message_id) {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === tempAssistantId ? { ...m, id: data.message_id } : m
-                )
-              );
-            }
           },
-          onToken: (token) => {
+          onToken: (text) => {
             setMessages((prev) =>
-              prev.map((m) =>
-                m.id === tempAssistantId || (m.role === "assistant" && m.id === prev[prev.length - 1]?.id)
-                  ? { ...m, content: m.content + token }
-                  : m
+              prev.map((msg) =>
+                msg.id === assistantMsgId
+                  ? { ...msg, content: msg.content + text }
+                  : msg
               )
             );
           },
-          onCitationVerify: (citation) => {
+          onCitationVerify: (cit) => {
             setMessages((prev) =>
-              prev.map((m) => {
-                if (m.id === tempAssistantId || (m.role === "assistant" && m.id === prev[prev.length - 1]?.id)) {
-                  const existing = m.citations || [];
-                  const updated = [...existing.filter((c) => c.marker !== citation.marker), citation];
-                  return { ...m, citations: updated };
-                }
-                return m;
+              prev.map((msg) => {
+                if (msg.id !== assistantMsgId) return msg;
+                const existing = msg.citations || [];
+                const idx = existing.findIndex((c) => c.marker === cit.marker);
+                const updated =
+                  idx >= 0
+                    ? existing.map((c, i) => (i === idx ? cit : c))
+                    : [...existing, cit];
+                return { ...msg, citations: updated };
               })
             );
           },
-          onArtifactCreated: (artifactEvt) => {
+          onArtifactCreated: (data) => {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMsgId
+                  ? {
+                      ...msg,
+                      artifact_id: data.artifact_id,
+                      artifact_kind: data.kind,
+                    }
+                  : msg
+              )
+            );
+            setFocusArtifactId(data.artifact_id);
             setStudioRefreshTrigger((n) => n + 1);
-            setRightTab("studio");
-            if (!rightOpen) setRightOpen(true);
+            if (isDesktop) {
+              ensureRightPanelOpen("studio");
+            }
+          },
+          onDone: (data) => {
             setMessages((prev) =>
-              prev.map((m) =>
-                m.id === tempAssistantId || (m.role === "assistant" && m.id === prev[prev.length - 1]?.id)
+              prev.map((msg) =>
+                msg.id === assistantMsgId
                   ? {
-                      ...m,
-                      artifact_id: artifactEvt.artifact_id,
-                      artifact_kind: artifactEvt.kind,
+                      ...msg,
+                      id: data.message_id || msg.id,
+                      status: "completed",
                     }
-                  : m
+                  : msg
               )
             );
           },
-          onDone: () => {
-            setIsStreaming(false);
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === tempAssistantId || (m.role === "assistant" && m.id === prev[prev.length - 1]?.id)
-                  ? { ...m, status: "completed" }
-                  : m
-              )
-            );
-          },
-          onError: (err) => {
-            console.error("Chat streaming error:", err);
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === tempAssistantId || (m.role === "assistant" && m.id === prev[prev.length - 1]?.id)
-                  ? {
-                      ...m,
-                      content: m.content || "An error occurred while streaming the answer.",
-                      status: "error",
-                    }
-                  : m
-              )
-            );
-            setIsStreaming(false);
-          },
-        }
+        },
+        controller.signal
       );
-    } catch (err) {
-      console.error("Failed to start chat stream:", err);
+    } catch (err: any) {
+      if (err instanceof UnauthorizedError) {
+        router.replace("/login");
+        return;
+      }
+      if (err?.name === "AbortError") {
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === assistantMsgId
+              ? {
+                  ...msg,
+                  content: msg.content || "_Generation stopped._",
+                  status: "completed",
+                }
+              : msg
+          )
+        );
+        toast.info("Response generation stopped");
+      } else {
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === assistantMsgId
+              ? {
+                  ...msg,
+                  content:
+                    msg.content ||
+                    err?.message ||
+                    "Unable to generate a grounded response right now.",
+                  status: "error",
+                }
+              : msg
+          )
+        );
+        toast.error(err?.message || "Chat request failed");
+      }
+    } finally {
+      abortControllerRef.current = null;
       setIsStreaming(false);
     }
   };
 
-  const handleCitationClick = (citation: Citation, markerNum: number) => {
-    // 1. If citation points to a specific source, switch activeSource
-    let targetSource = citation.source_id
-      ? sources.find((s) => s.id === citation.source_id)
-      : null;
-    if (!targetSource && activeSource) {
-      targetSource = activeSource;
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    sendQuestion(inputValue);
+  };
+
+  const handleTextareaKeyDown = (
+    e: React.KeyboardEvent<HTMLTextAreaElement>
+  ) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      sendQuestion(inputValue);
     }
-    if (targetSource) {
-      setActiveSource(targetSource);
-    }
+  };
 
-    // 2. Open viewer tab & expand right panel
-    setRightTab("viewer");
-    if (!rightOpen) setRightOpen(true);
-
-    const sourceType = targetSource?.type || citation.locator?.type || "pdf";
-
-    // 3. Clear previous selections
-    setActiveHighlights([]);
-    setActiveTextHighlights([]);
-    setActiveMediaSeek(null);
-
-    // 4. Multi-format routing:
-    if (sourceType === "pdf") {
-      const targetPage = citation.page || citation.locator?.page || 1;
-      setInitialViewerPage(targetPage);
-
-      const rawBboxes = citation.bboxes || citation.locator?.bboxes;
-      if (rawBboxes && Array.isArray(rawBboxes) && rawBboxes.length > 0) {
-        const highlights: BoundingBoxHighlight[] = rawBboxes.map((b: any, i: number) => {
-          let rect: [number, number, number, number];
-          if (Array.isArray(b) && b.length >= 4) {
-            rect = [b[0], b[1], b[2], b[3]];
-          } else if (b && typeof b === "object" && "x0" in b) {
-            rect = [b.x0, b.y0, b.x1, b.y1];
-          } else {
-            rect = [0.1, 0.1, 0.9, 0.2];
-          }
-          return {
-            id: `cite-${markerNum}-${i}`,
-            page: targetPage,
-            rect,
-            label: `[${markerNum}]`,
-            quote: citation.quote,
-            active: true,
-          };
-        });
-        setActiveHighlights(highlights);
-      } else {
-        setActiveHighlights([
-          {
-            id: `cite-${markerNum}-general`,
-            page: targetPage,
-            rect: [0.05, 0.05, 0.95, 0.12],
-            label: `[${markerNum}]`,
-            quote: citation.quote,
-            active: true,
-          },
-        ]);
-      }
-    } else if (
-      sourceType === "docx" ||
-      sourceType === "url" ||
-      sourceType === "text" ||
-      sourceType === "pptx"
+  const lastMessage =
+    messages.length > 0 ? messages[messages.length - 1] : null;
+  const followUpSuggestions = useMemo(() => {
+    if (
+      !lastMessage ||
+      lastMessage.role !== "assistant" ||
+      lastMessage.status !== "completed" ||
+      isStreaming
     ) {
-      const charStart = citation.char_start ?? citation.locator?.char_start;
-      const charEnd = citation.char_end ?? citation.locator?.char_end;
-      if (typeof charStart === "number" && typeof charEnd === "number" && charEnd > charStart) {
-        setActiveTextHighlights([
-          {
-            id: `cite-${markerNum}-text`,
-            char_start: charStart,
-            char_end: charEnd,
-            quote: citation.quote,
-            label: `[${markerNum}]`,
-            active: true,
-          },
-        ]);
-      } else if (citation.quote) {
-        setActiveTextHighlights([
-          {
-            id: `cite-${markerNum}-quote`,
-            char_start: -1,
-            char_end: -1,
-            quote: citation.quote,
-            label: `[${markerNum}]`,
-            active: true,
-          },
-        ]);
-      }
-    } else if (sourceType === "youtube" || sourceType === "audio") {
-      const timeStart = citation.timestamp_start ?? citation.locator?.timestamp_start ?? 0;
-      const timeEnd = citation.timestamp_end ?? citation.locator?.timestamp_end;
-      setActiveMediaSeek({
-        id: `cite-${markerNum}-media`,
-        timestamp_start: timeStart,
-        timestamp_end: timeEnd,
-        label: `[${markerNum}]`,
-        quote: citation.quote,
-        autoPlay: true,
-      });
+      return [];
     }
-  };
+    return buildFollowUpSuggestions(lastMessage.content, readySources);
+  }, [lastMessage, isStreaming, readySources]);
 
-  const renderMessageContent = (m: ChatMessage, isLastAssistant: boolean) => {
-    if (!m.content) {
-      return m.status === "streaming" && m.role === "assistant" ? (
-        <span className="inline-block w-1.5 h-3 bg-blue-400 animate-pulse align-middle" />
-      ) : null;
-    }
+  // Shared Panes rendered in either Desktop Group or Mobile Switcher (never duplicated concurrently)
+  const sourcesPane = (
+    <div className="h-full flex flex-col bg-panel">
+      <div className="h-11 px-3.5 border-b border-hairline flex items-center justify-between flex-shrink-0">
+        <div className="flex items-center space-x-2">
+          <span className="text-xs font-semibold tracking-wide text-ink-primary">
+            Sources
+          </span>
+          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-elevated border border-hairline text-ink-muted">
+            {liveSources.length}
+          </span>
+        </div>
 
-    if (m.role === "user") {
-      return <span className="whitespace-pre-wrap">{m.content}</span>;
-    }
-
-    return (
-      <StreamdownRenderer
-        content={m.content}
-        isStreaming={m.status === "streaming" && isLastAssistant}
-        citations={m.citations || []}
-        onCitationClick={handleCitationClick}
-      />
-    );
-  };
-
-  const starterPrompts = [
-    "Summarize key arguments across all sources",
-    "What are the primary findings and methodologies?",
-    "Generate a critical FAQ based on the uploaded data",
-  ];
-
-  return (
-    <div className="flex flex-col h-screen bg-[#090a0f] text-slate-100 overflow-hidden font-sans">
-      {/* ── Top Header ──────────────────────────────────────────────────────── */}
-      <Header
-        notebookTitle={notebook.title}
-        onRenameNotebook={onRenameNotebook}
-        groundedSourceCount={selectedSourceIds.size}
-        totalSourceCount={sources.length}
-      />
-
-      {/* ── 3-Panel Main Workspace ─────────────────────────────────────────── */}
-      <div className="flex flex-1 overflow-hidden relative">
-        {/* ── Panel 1: Left Sources Sidebar (~300px) ────────────────────────── */}
-        <aside
-          className={`${
-            leftOpen ? "w-80" : "w-12"
-          } transition-all duration-200 ease-in-out border-r border-white/[0.08] bg-[#0c0d12] flex flex-col flex-shrink-0 relative select-none overflow-hidden`}
+        <button
+          type="button"
+          onClick={() => {
+            setDroppedFiles([]);
+            setIsUploadModalOpen(true);
+          }}
+          className="inline-flex items-center space-x-1 px-2.5 py-1 bg-accent hover:opacity-90 text-white rounded-lg text-[11px] font-medium transition-opacity shadow-sm"
         >
-          {leftOpen ? (
-            <div className="flex flex-col h-full p-3.5">
-              {/* Panel Header */}
-              <div className="flex items-center justify-between mb-3 px-1">
-                <div className="flex items-center space-x-2">
-                  <Layers className="w-3.5 h-3.5 text-blue-400" />
-                  <h2 className="text-xs font-semibold text-slate-200 uppercase tracking-wider">
-                    Sources
-                  </h2>
-                  <span className="text-[10px] bg-white/[0.06] text-slate-400 px-1.5 py-0.2 rounded-full font-medium">
-                    {sources.length}
-                  </span>
-                </div>
-                <button
-                  onClick={() => setLeftOpen(false)}
-                  className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
-                  title="Collapse sources panel"
-                >
-                  <PanelLeftClose className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Add Source Button */}
-              <button
-                onClick={() => setUploadModalOpen(true)}
-                className="w-full flex items-center justify-center space-x-1.5 py-2 px-3 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium shadow-sm transition-colors mb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Source</span>
-              </button>
-
-              {/* Source List */}
-              <div className="flex-1 overflow-hidden">
-                <SourceList
-                  sources={liveSources}
-                  selectedSourceIds={selectedSourceIds}
-                  onToggleSelect={handleToggleSourceSelect}
-                  onSelectAll={handleSelectAllSources}
-                  onDeselectAll={handleDeselectAllSources}
-                  onDeleteSource={handleDeleteSource}
-                  onViewSource={handleViewSource}
-                  activeSourceId={activeSource?.id}
-                />
-              </div>
-            </div>
-          ) : (
-            /* Collapsed mini bar */
-            <div className="flex flex-col items-center py-3 space-y-3">
-              <button
-                onClick={() => setLeftOpen(true)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
-                title="Expand sources panel"
-              >
-                <PanelLeftOpen className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setUploadModalOpen(true)}
-                className="p-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg shadow-sm transition-colors"
-                title="Add source"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-        </aside>
-
-        {/* ── Panel 2: Center Chat Workspace (flex-1) ────────────────────────── */}
-        <main className="flex-1 flex flex-col bg-[#090a0f] overflow-hidden relative">
-          {/* Chat Messages scroll area */}
-          <div className="flex-1 overflow-y-auto p-6 flex flex-col items-center">
-            <div className="w-full max-w-2xl flex-1 flex flex-col justify-between">
-              {messages.length === 0 ? (
-                /* Empty state / Welcome prompt */
-                <div className="my-auto py-12 flex flex-col items-center text-center">
-                  <div className="h-12 w-12 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 mb-4 shadow-sm">
-                    <Sparkles className="w-6 h-6" />
-                  </div>
-                  <h3 className="text-lg font-semibold text-white tracking-tight">
-                    What would you like to know?
-                  </h3>
-                  <p className="text-xs text-slate-400 max-w-md mt-1.5 leading-relaxed">
-                    Answers are strictly synthesized from your uploaded sources
-                    with sentence-level citations and bounding-box verification.
-                  </p>
-
-                  {/* Starter cards */}
-                  <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-2.5 w-full">
-                    {starterPrompts.map((prompt, i) => (
-                      <button
-                        key={i}
-                        onClick={() => {
-                          setQuestion(prompt);
-                        }}
-                        className="group p-3 text-left rounded-lg bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.06] hover:border-white/[0.12] text-xs text-slate-300 hover:text-white transition-all flex flex-col justify-between min-h-[72px]"
-                      >
-                        <span className="leading-snug">{prompt}</span>
-                        <div className="flex justify-end mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <ChevronRight className="w-3.5 h-3.5 text-blue-400" />
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                /* Message list */
-                <div className="space-y-4 py-4 w-full">
-                  {messages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={`flex ${
-                        m.role === "user" ? "justify-end" : "justify-start"
-                      }`}
-                    >
-                      {m.role === "assistant" && (
-                        <div className="h-6 w-6 rounded-md bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 flex-shrink-0 mr-2.5 mt-1">
-                          <Sparkles className="w-3.5 h-3.5" />
-                        </div>
-                      )}
-                      <div
-                        className={`max-w-xl rounded-xl px-4 py-2.5 text-xs leading-relaxed ${
-                          m.role === "user"
-                            ? "bg-blue-600 text-white"
-                            : "bg-white/[0.03] border border-white/[0.08] text-slate-200"
-                        }`}
-                      >
-                        {renderMessageContent(m, m.id === messages[messages.length - 1]?.id)}
-                        {m.artifact_id && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRightTab("studio");
-                              if (!rightOpen) setRightOpen(true);
-                              setFocusArtifactId(m.artifact_id || null);
-                            }}
-                            className="mt-2.5 inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-[11px] font-semibold transition-colors"
-                          >
-                            <Headphones className="w-3.5 h-3.5" />
-                            <span>Open Audio Overview in Studio →</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Bottom Chat Input Form */}
-          <div className="p-4 border-t border-white/[0.08] bg-[#090a0f]/80 backdrop-blur-md flex justify-center">
-            <form
-              onSubmit={handleSendMessage}
-              className="w-full max-w-2xl relative flex items-center bg-[#0c0d12] border border-white/[0.1] focus-within:border-blue-500/80 rounded-xl p-1 shadow-sm transition-all"
-            >
-              <input
-                type="text"
-                disabled={isStreaming}
-                placeholder={
-                  isStreaming
-                    ? "Synthesizing grounded answer..."
-                    : selectedSourceIds.size > 0
-                    ? `Ask anything grounded in ${selectedSourceIds.size} sources...`
-                    : "Select at least one source to ground your answer..."
-                }
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                className="flex-1 bg-transparent px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 outline-none disabled:opacity-60"
-              />
-              <button
-                type="submit"
-                disabled={!question.trim() || isStreaming}
-                className="p-2 bg-blue-600 hover:bg-blue-500 disabled:bg-white/[0.04] text-white disabled:text-slate-600 rounded-lg transition-colors flex-shrink-0"
-              >
-                <Send className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          </div>
-        </main>
-
-        {/* ── Panel 3: Right Studio & Document Viewer (~360px) ──────────────── */}
-        <aside
-          className={`${
-            rightOpen ? "w-88" : "w-12"
-          } transition-all duration-200 ease-in-out border-l border-white/[0.08] bg-[#0c0d12] flex flex-col flex-shrink-0 relative select-none overflow-hidden`}
-        >
-          {rightOpen ? (
-            <div className="flex flex-col h-full">
-              {/* Right Panel Tabs */}
-              <div className="flex items-center justify-between px-4 h-12 border-b border-white/[0.08] bg-black/20">
-                <div className="flex space-x-4 text-xs font-medium">
-                  <button
-                    onClick={() => setRightTab("studio")}
-                    className={`pb-3.5 pt-3 border-b-2 flex items-center space-x-1.5 transition-colors ${
-                      rightTab === "studio"
-                        ? "border-blue-500 text-blue-400"
-                        : "border-transparent text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Studio</span>
-                  </button>
-                  <button
-                    onClick={() => setRightTab("viewer")}
-                    className={`pb-3.5 pt-3 border-b-2 flex items-center space-x-1.5 transition-colors ${
-                      rightTab === "viewer"
-                        ? "border-blue-500 text-blue-400"
-                        : "border-transparent text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>Source Viewer</span>
-                  </button>
-                </div>
-                <button
-                  onClick={() => setRightOpen(false)}
-                  className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
-                  title="Collapse studio panel"
-                >
-                  <PanelRightClose className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Panel Content */}
-              <div className={`flex-1 ${rightTab === "studio" ? "overflow-hidden flex flex-col" : "overflow-y-auto p-4"}`}>
-                {rightTab === "studio" ? (
-                  <StudioPanel
-                    notebookId={notebook.id}
-                    selectedSourceIds={Array.from(selectedSourceIds)}
-                    sources={liveSources}
-                    refreshTrigger={studioRefreshTrigger}
-                    focusArtifactId={focusArtifactId}
-                    onClearFocusArtifact={() => setFocusArtifactId(null)}
-                    selectedTtsProvider={selectedTtsProvider}
-                    onTtsProviderChange={setSelectedTtsProvider}
-                  />
-                ) : (
-                  /* Document Viewer with PdfCanvas */
-                  <div className="h-full flex flex-col">
-                    <DocumentViewer
-                      source={activeSource}
-                      highlights={activeHighlights}
-                      textHighlights={activeTextHighlights}
-                      mediaSeek={activeMediaSeek}
-                      initialPage={initialViewerPage}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            /* Collapsed mini bar */
-            <div className="flex flex-col items-center py-3 space-y-3">
-              <button
-                onClick={() => setRightOpen(true)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
-                title="Expand studio panel"
-              >
-                <PanelRightOpen className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-        </aside>
+          <Plus className="w-3.5 h-3.5" />
+          <span>Add</span>
+        </button>
       </div>
 
-      {/* ── Direct S3 Upload Modal ───────────────────────────────────────────── */}
-      <UploadModal
-        isOpen={uploadModalOpen}
-        onClose={() => setUploadModalOpen(false)}
+      <div className="flex-1 min-h-0">
+        <SourceList
+          sources={liveSources}
+          selectedSourceIds={selectedSourceIds}
+          onToggleSelect={(id) =>
+            setSelectedSourceIds((prev) => {
+              const next = new Set(prev);
+              if (next.has(id)) next.delete(id);
+              else next.add(id);
+              return next;
+            })
+          }
+          onSelectAll={() =>
+            setSelectedSourceIds(new Set(readySources.map((s) => s.id)))
+          }
+          onDeselectAll={() => setSelectedSourceIds(new Set())}
+          onDeleteSource={handleDeleteSource}
+          onReingestSource={handleReingestSource}
+          onViewSource={handleInspectSource}
+          onDropFiles={(files) => {
+            setDroppedFiles(files);
+            setIsUploadModalOpen(true);
+          }}
+          activeSourceId={activeViewerSource?.id || null}
+        />
+      </div>
+    </div>
+  );
+
+  const chatPane = (
+    <div className="h-full flex flex-col bg-canvas relative">
+      {/* Chat Toolbar */}
+      <div className="h-11 px-4 border-b border-hairline bg-panel/60 backdrop-blur-sm flex items-center justify-between gap-2 flex-shrink-0">
+        <div className="flex items-center space-x-2 min-w-0">
+          {isDesktop && (
+            <button
+              type="button"
+              onClick={handleToggleLeftPanel}
+              className="p-1.5 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-elevated transition-colors"
+              title={isLeftCollapsed ? "Show Sources" : "Hide Sources"}
+            >
+              {isLeftCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+          )}
+          <div className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-elevated border border-hairline text-[11px] text-ink-secondary truncate">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
+            <span className="truncate">
+              {readySources.length > 0
+                ? `${selectedReadyCount} of ${readySources.length} ready sources active`
+                : "Upload a source to start grounded research"}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center space-x-1.5 flex-shrink-0">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={handleNewThread}
+              disabled={isStreaming}
+              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-elevated hover:bg-subtle border border-hairline text-[11px] font-medium text-ink-secondary hover:text-ink-primary disabled:opacity-40 transition-colors"
+              title="Start Fresh Thread"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              <span>New Thread</span>
+            </button>
+          )}
+          {isDesktop && (
+            <button
+              type="button"
+              onClick={handleToggleRightPanel}
+              className="p-1.5 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-elevated transition-colors"
+              title={isRightCollapsed ? "Show Studio / Viewer" : "Hide Studio / Viewer"}
+            >
+              {isRightCollapsed ? (
+                <PanelRightOpen className="w-4 h-4" />
+              ) : (
+                <PanelRightClose className="w-4 h-4" />
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Chat Messages Viewport */}
+      <div
+        ref={chatContainerRef}
+        onScroll={handleChatScroll}
+        className="flex-1 overflow-y-auto px-4 md:px-7 py-6 space-y-6"
+      >
+        {loadingMessages ? (
+          <div className="h-full flex flex-col items-center justify-center text-ink-muted space-y-2.5">
+            <Loader2 className="w-6 h-6 animate-spin text-accent" />
+            <span className="text-xs">Loading research conversation...</span>
+          </div>
+        ) : messages.length === 0 ? (
+          <div className="max-w-2xl mx-auto py-8 flex flex-col items-center text-center">
+            <div className="h-12 w-12 rounded-2xl bg-accent-soft border border-accent/25 flex items-center justify-center text-accent mb-4">
+              <Sparkles className="w-6 h-6" />
+            </div>
+            <h2 className="font-serif text-2xl sm:text-3xl font-medium text-ink-primary tracking-tight">
+              Ask across your research library
+            </h2>
+            <p className="text-sm text-ink-secondary mt-2 max-w-md leading-relaxed">
+              Every answer is synthesized directly from your selected sources
+              with clickable page, quote, and timestamp citations.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full mt-7 text-left">
+              {STARTER_PROMPTS.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  disabled={readySources.length === 0 || isStreaming}
+                  onClick={() => sendQuestion(prompt)}
+                  className="p-3.5 rounded-2xl bg-panel border border-hairline hover:border-accent/40 hover:bg-elevated text-xs text-ink-primary transition-all disabled:opacity-45 disabled:cursor-not-allowed group"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="leading-relaxed font-medium">{prompt}</span>
+                    <Sparkles className="w-3.5 h-3.5 text-accent flex-shrink-0 mt-0.5 opacity-60 group-hover:opacity-100" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="max-w-3xl mx-auto space-y-6">
+            {messages.map((msg) => {
+              if (msg.role === "user") {
+                return (
+                  <div key={msg.id} className="flex justify-end">
+                    <div className="max-w-[85%] rounded-2xl rounded-br-md bg-elevated border border-hairline px-4 py-3 text-sm text-ink-primary shadow-soft">
+                      <div className="flex items-center space-x-1.5 mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                        <UserIcon className="w-3 h-3" />
+                        <span>Research Prompt</span>
+                      </div>
+                      <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                    </div>
+                  </div>
+                );
+              }
+
+              const verifiedCount = (msg.citations || []).filter((c) => c.verified).length;
+              const unverifiedCount = (msg.citations || []).length - verifiedCount;
+
+              return (
+                <article
+                  key={msg.id}
+                  className="rounded-2xl bg-panel border border-hairline p-4 sm:p-5 shadow-soft"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-hairline/70">
+                    <div className="flex items-center space-x-2">
+                      <div className="h-6 w-6 rounded-lg bg-accent-soft border border-accent/25 flex items-center justify-center text-accent">
+                        <Bot className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="text-xs font-semibold text-ink-primary">
+                        Grounded Synthesis
+                      </span>
+                      {msg.status === "streaming" && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />
+                      )}
+                    </div>
+
+                    <div className="flex items-center space-x-2">
+                      {verifiedCount > 0 && (
+                        <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">
+                          <ShieldCheck className="w-3 h-3" />
+                          <span>{verifiedCount} verified</span>
+                        </span>
+                      )}
+                      {unverifiedCount > 0 && (
+                        <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-[10px] font-semibold">
+                          <AlertTriangle className="w-3 h-3" />
+                          <span>{unverifiedCount} weak</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {msg.status === "streaming" && !msg.content ? (
+                    <div className="py-3 flex items-center space-x-2 text-xs text-ink-muted">
+                      <Loader2 className="w-4 h-4 animate-spin text-accent" />
+                      <span>Searching cited chunks and verifying evidence...</span>
+                    </div>
+                  ) : (
+                    <StreamdownRenderer
+                      content={msg.content}
+                      isStreaming={msg.status === "streaming"}
+                      citations={msg.citations || []}
+                      onCitationClick={handleCitationClick}
+                    />
+                  )}
+
+                  {msg.status !== "streaming" && msg.content && (
+                    <div className="mt-4 pt-2.5 border-t border-hairline/70 flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyAnswer(msg.id, msg.content)}
+                        className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-elevated hover:bg-subtle border border-hairline text-[11px] font-medium text-ink-secondary hover:text-ink-primary transition-colors"
+                      >
+                        {copiedMessageId === msg.id ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-500" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy Answer</span>
+                          </>
+                        )}
+                      </button>
+
+                      {msg.artifact_id && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenArtifactById(msg.artifact_id!)}
+                          className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-accent-soft border border-accent/25 text-accent text-[11px] font-semibold hover:opacity-90 transition-opacity"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          <span>Open Created Studio Artifact</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+
+            {followUpSuggestions.length > 0 && (
+              <div className="pt-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted mb-2">
+                  Explore Further
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {followUpSuggestions.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onClick={() => sendQuestion(suggestion)}
+                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-panel hover:bg-elevated border border-hairline hover:border-accent/40 text-xs text-ink-secondary hover:text-ink-primary transition-colors text-left"
+                    >
+                      <Sparkles className="w-3 h-3 text-accent flex-shrink-0" />
+                      <span>{suggestion}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        <div ref={chatEndRef} />
+      </div>
+
+      {/* Floating Jump-to-Bottom Pill */}
+      {showScrollDown && (
+        <button
+          type="button"
+          onClick={() => scrollToBottom("smooth")}
+          className="absolute bottom-28 left-1/2 -translate-x-1/2 z-20 inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-panel/95 backdrop-blur-md border border-hairline shadow-popover text-xs font-medium text-ink-primary hover:bg-elevated transition-colors"
+        >
+          <ArrowDown className="w-3.5 h-3.5 text-accent" />
+          <span>Jump to bottom</span>
+        </button>
+      )}
+
+      {/* Editorial Chat Composer */}
+      <div className="px-4 md:px-7 pb-4 pt-2 border-t border-hairline bg-canvas/95 backdrop-blur-sm flex-shrink-0">
+        <form
+          onSubmit={handleFormSubmit}
+          className="max-w-3xl mx-auto rounded-2xl bg-panel border border-hairline focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/15 p-2.5 shadow-soft transition-all"
+        >
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={inputValue}
+            onChange={(e) => setInputValue(e.target.value)}
+            onKeyDown={handleTextareaKeyDown}
+            placeholder={
+              readySources.length > 0
+                ? "Ask anything grounded in your selected sources..."
+                : "Upload a document first, or ask a general question..."
+            }
+            className="w-full resize-none bg-transparent px-2 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted outline-none leading-relaxed max-h-40"
+          />
+
+          <div className="mt-2 pt-2 border-t border-hairline/60 flex items-center justify-between gap-2 px-1">
+            <div className="flex items-center space-x-2 text-[11px] text-ink-muted">
+              <span className="px-2 py-0.5 rounded-full bg-elevated border border-hairline font-medium text-ink-secondary">
+                {selectedReadyCount} source{selectedReadyCount === 1 ? "" : "s"} scoped
+              </span>
+              <span className="hidden sm:inline">
+                Enter to send &middot; Shift+Enter newline
+              </span>
+            </div>
+
+            {isStreaming ? (
+              <button
+                type="button"
+                onClick={() => abortControllerRef.current?.abort()}
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-500 text-xs font-semibold transition-colors"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span>Stop</span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!inputValue.trim()}
+                className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl bg-accent hover:opacity-90 disabled:opacity-40 text-white text-xs font-semibold transition-opacity shadow-sm"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Ask</span>
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+
+  const inspectorPane = (
+    <div className="h-full flex flex-col bg-panel">
+      <div className="h-11 px-3 border-b border-hairline flex items-center justify-between gap-2 flex-shrink-0">
+        <div className="flex items-center p-0.5 rounded-lg bg-elevated border border-hairline">
+          <button
+            type="button"
+            onClick={() => setRightTab("studio")}
+            className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+              rightTab === "studio"
+                ? "bg-panel text-ink-primary shadow-sm"
+                : "text-ink-secondary hover:text-ink-primary"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-accent" />
+            <span>Studio</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setRightTab("viewer")}
+            className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+              rightTab === "viewer"
+                ? "bg-panel text-ink-primary shadow-sm"
+                : "text-ink-secondary hover:text-ink-primary"
+            }`}
+          >
+            <Eye className="w-3.5 h-3.5 text-emerald-500" />
+            <span>Viewer</span>
+            {activeViewerSource && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            )}
+          </button>
+        </div>
+
+        {isDesktop && (
+          <button
+            type="button"
+            onClick={handleToggleRightExpand}
+            className="p-1.5 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-elevated transition-colors"
+            title={isRightExpanded ? "Restore Split Width" : "Expand Focus Panel"}
+          >
+            {isRightExpanded ? (
+              <Minimize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
+          </button>
+        )}
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {rightTab === "studio" ? (
+          <StudioPanel
+            notebookId={notebook.id}
+            selectedSourceIds={Array.from(selectedSourceIds)}
+            sources={liveSources}
+            refreshTrigger={studioRefreshTrigger}
+            focusArtifactId={focusArtifactId}
+            onClearFocusArtifact={() => setFocusArtifactId(null)}
+            selectedTtsProvider={selectedTtsProvider}
+            onTtsProviderChange={handleTtsProviderChange}
+            externalArtifactToOpen={externalArtifactToOpen}
+            onClearExternalArtifact={() => setExternalArtifactToOpen(null)}
+            isExpanded={isRightExpanded}
+            onToggleExpand={isDesktop ? handleToggleRightExpand : undefined}
+          />
+        ) : (
+          <DocumentViewer
+            source={activeViewerSource}
+            highlights={activeHighlights}
+            textHighlights={activeTextHighlights}
+            mediaSeek={activeMediaSeek}
+            initialPage={initialViewerPage}
+            onClearHighlights={clearAllViewerHighlights}
+          />
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col h-screen w-screen bg-canvas text-ink-primary overflow-hidden">
+      <Header
         notebookId={notebook.id}
-        onUploadSuccess={onRefreshSources}
+        notebookTitle={notebook.title}
+        onRenameNotebook={onRenameNotebook}
+        groundedSourceCount={selectedReadyCount}
+        totalSourceCount={liveSources.length}
+        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        onExportConversationMarkdown={handleExportMarkdown}
+      />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onOpenChange={setCommandPaletteOpen}
+        sources={liveSources}
+        onSelectSource={handleInspectSource}
+        onOpenUpload={() => {
+          setDroppedFiles([]);
+          setIsUploadModalOpen(true);
+        }}
+        onGenerateArtifact={handleQuickGenerateArtifact}
+        onNewThread={handleNewThread}
+        onToggleLeft={handleToggleLeftPanel}
+        onToggleRight={handleToggleRightPanel}
+        onToggleTheme={() =>
+          setTheme(resolvedTheme === "dark" ? "light" : "dark")
+        }
+      />
+
+      {isDesktop ? (
+        <Group orientation="horizontal" className="flex-1 min-h-0 w-full">
+          <Panel
+            panelRef={leftPanelRef}
+            id="sources"
+            defaultSize="22%"
+            minSize="16%"
+            maxSize="36%"
+            collapsible
+            collapsedSize="0%"
+            onResize={(size) => setIsLeftCollapsed(size.asPercentage <= 0.5)}
+            className="flex flex-col border-r border-hairline min-w-0 overflow-hidden"
+          >
+            {sourcesPane}
+          </Panel>
+
+          <Separator className="w-1.5 bg-transparent hover:bg-accent/25 active:bg-accent/40 transition-colors flex items-center justify-center group cursor-col-resize relative focus:outline-none">
+            <div className="w-px h-8 rounded-full bg-hairline group-hover:bg-accent transition-colors" />
+          </Separator>
+
+          <Panel
+            id="chat"
+            defaultSize="44%"
+            minSize="30%"
+            className="flex flex-col min-w-0 overflow-hidden relative"
+          >
+            {chatPane}
+          </Panel>
+
+          <Separator className="w-1.5 bg-transparent hover:bg-accent/25 active:bg-accent/40 transition-colors flex items-center justify-center group cursor-col-resize relative focus:outline-none">
+            <div className="w-px h-8 rounded-full bg-hairline group-hover:bg-accent transition-colors" />
+          </Separator>
+
+          <Panel
+            panelRef={rightPanelRef}
+            id="inspector"
+            defaultSize="34%"
+            minSize="24%"
+            maxSize="65%"
+            collapsible
+            collapsedSize="0%"
+            onResize={(size) => setIsRightCollapsed(size.asPercentage <= 0.5)}
+            className="flex flex-col border-l border-hairline min-w-0 overflow-hidden"
+          >
+            {inspectorPane}
+          </Panel>
+        </Group>
+      ) : (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Mobile Tab Bar */}
+          <nav className="grid grid-cols-4 gap-1 p-1.5 bg-panel border-b border-hairline flex-shrink-0">
+            {[
+              { id: "sources" as MobileTab, label: "Sources", icon: FileText },
+              { id: "chat" as MobileTab, label: "Chat", icon: MessageSquare },
+              { id: "studio" as MobileTab, label: "Studio", icon: Sparkles },
+              { id: "viewer" as MobileTab, label: "Viewer", icon: Eye },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = mobileTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setMobileTab(item.id);
+                    if (item.id === "studio") setRightTab("studio");
+                    if (item.id === "viewer") setRightTab("viewer");
+                  }}
+                  className={`flex items-center justify-center space-x-1.5 py-2 rounded-lg text-xs font-medium transition-colors ${
+                    active
+                      ? "bg-accent text-white shadow-sm"
+                      : "text-ink-secondary hover:bg-elevated"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex-1 min-h-0 overflow-hidden">
+            {mobileTab === "sources" && sourcesPane}
+            {mobileTab === "chat" && chatPane}
+            {mobileTab === "studio" && (
+              <StudioPanel
+                notebookId={notebook.id}
+                selectedSourceIds={Array.from(selectedSourceIds)}
+                sources={liveSources}
+                refreshTrigger={studioRefreshTrigger}
+                focusArtifactId={focusArtifactId}
+                onClearFocusArtifact={() => setFocusArtifactId(null)}
+                selectedTtsProvider={selectedTtsProvider}
+                onTtsProviderChange={handleTtsProviderChange}
+                externalArtifactToOpen={externalArtifactToOpen}
+                onClearExternalArtifact={() => setExternalArtifactToOpen(null)}
+              />
+            )}
+            {mobileTab === "viewer" && (
+              <DocumentViewer
+                source={activeViewerSource}
+                highlights={activeHighlights}
+                textHighlights={activeTextHighlights}
+                mediaSeek={activeMediaSeek}
+                initialPage={initialViewerPage}
+                onClearHighlights={clearAllViewerHighlights}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      <MiniAudioBar onOpenArtifact={handleOpenArtifactFromBar} />
+
+      <UploadModal
+        isOpen={isUploadModalOpen}
+        onClose={() => {
+          setIsUploadModalOpen(false);
+          setDroppedFiles([]);
+        }}
+        notebookId={notebook.id}
+        onUploadSuccess={() => {
+          Promise.resolve(onRefreshSources()).catch(() => {});
+        }}
+        initialFiles={droppedFiles}
       />
     </div>
   );
