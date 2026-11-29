@@ -496,10 +496,11 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
             )
             image_keys: list[str] = []
             try:
+                scale = float(os.getenv("OCR_RENDER_DPI_SCALE", "2.0"))
                 s3 = get_s3_client()
                 for page_number in low_text_pages:
                     page_image = pdf_doc[page_number - 1].get_pixmap(
-                        matrix=pymupdf.Matrix(2, 2),
+                        matrix=pymupdf.Matrix(scale, scale),
                         alpha=False,
                     ).tobytes("png")
                     image_key = (
@@ -542,10 +543,23 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
                     key=lambda block: (
                         block.page or 0,
                         (block.bbox or (0.0, 0.0, 0.0, 0.0))[1],
+                        (block.bbox or (0.0, 0.0, 0.0, 0.0))[0],
                     )
                 )
+                active_heading_path: list[str] = []
                 char_offset = 0
                 for block in blocks:
+                    if block.kind == "heading":
+                        if block.heading_path:
+                            active_heading_path = list(block.heading_path)
+                        elif block.text.strip():
+                            active_heading_path = [" ".join(block.text.split())]
+                            block.heading_path = list(active_heading_path)
+                    elif block.heading_path:
+                        active_heading_path = list(block.heading_path)
+                    elif active_heading_path:
+                        block.heading_path = list(active_heading_path)
+
                     block.char_span = (char_offset, char_offset + len(block.text))
                     char_offset += len(block.text) + 2
     elif isinstance(parser, PptxParser):

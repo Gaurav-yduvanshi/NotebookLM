@@ -240,3 +240,20 @@ def test_citation_verifier_low_support_and_out_of_bounds() -> None:
     assert oob_results[0].verified is False
     assert oob_results[0].marker == 5
     assert "exceeds retrieved sources" in (oob_results[0].reason or "")
+
+
+def test_normalized_bboxes_supports_chunker_rect_format_and_filters_page() -> None:
+    res = CitationVerificationResult(
+        marker=1,
+        verified=True,
+        confidence=0.92,
+        page=2,
+        bboxes=[
+            {"page": 1, "rect": [0.1, 0.8, 0.9, 0.95]},
+            {"page": 2, "rect": [0.04, 0.12, 0.96, 0.45]},
+        ],
+    )
+    assert res.normalized_bboxes() == [[0.04, 0.12, 0.96, 0.45]]
+    sse = res.to_sse_payload()
+    assert sse["bboxes"] == [[0.04, 0.12, 0.96, 0.45]]
+    assert sse["locator"]["bboxes"] == [[0.04, 0.12, 0.96, 0.45]]

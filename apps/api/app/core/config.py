@@ -96,6 +96,19 @@ class Settings(BaseSettings):
     # Page batch size for Stage 1 extraction chord
     INGESTION_PAGE_BATCH_SIZE: int = 10
 
+    # ── OCR / Scanned PDF Extraction ─────────────────────────────────────────
+    OCR_VLM_ENABLED: bool = True
+    OCR_VLM_MODEL: str = ""
+    OCR_VLM_TIMEOUT_SECONDS: float = Field(default=90.0, gt=0.0)
+    OCR_VLM_MAX_TOKENS: int = Field(default=2048, ge=256)
+    OCR_VLM_MAX_CONCURRENCY: int = Field(default=3, ge=1, le=8)
+    OCR_RENDER_DPI_SCALE: float = Field(default=2.0, ge=1.0, le=4.0)
+    PADDLE_OCR_LANG: str = "en"
+    PADDLE_ENABLE_MKLDNN: bool = False
+    PADDLE_IR_OPTIM: bool = False
+    TESSERACT_LANG: str = "eng"
+    TESSERACT_MIN_CONFIDENCE: int = Field(default=40, ge=0, le=100)
+
     # ── Studio Podcast / TTS (Day 19) ────────────────────────────────────────
     TTS_PROVIDER: Literal["kokoro", "openai", "edge", "nvidia", "mock"] = "kokoro"
     TTS_DEVICE: Literal["auto", "cpu", "cuda"] = "auto"

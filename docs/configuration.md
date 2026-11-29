@@ -62,10 +62,20 @@ At least one configured LLM provider is recommended for grounded synthesis, Stud
 |---|---|---|
 | `CUDA_VISIBLE_DEVICES` | `0` | Selects NVIDIA GPU device index(es) when running `docker-compose.gpu.yml` |
 | `YOUTUBE_PROXY` | *(commented)* | Optional HTTP/HTTPS proxy URL if datacenter IP is rate-limited by YouTube |
+| `OCR_VLM_ENABLED` | `true` | Enables multimodal `LLMGateway` transcription for low-text/scanned PDF pages |
+| `OCR_VLM_MODEL` | *(empty → `LLM_MODEL`)* | Optional vision model override for VLM OCR |
+| `OCR_VLM_TIMEOUT_SECONDS` | `90` | Request timeout for per-page VLM transcription |
+| `OCR_VLM_MAX_TOKENS` | `2048` | Output token budget per transcribed page |
+| `OCR_VLM_MAX_CONCURRENCY` | `3` | Maximum concurrent VLM OCR page requests per batch |
+| `PADDLE_OCR_LANG` | `en` | Language pack passed to PaddleOCR fallback |
+| `PADDLE_ENABLE_MKLDNN` | `false` | Enables oneDNN/MKL-DNN in PaddleOCR CPU inference |
+| `PADDLE_IR_OPTIM` | `false` | Enables Paddle inference IR optimization passes |
+| `TESSERACT_LANG` | `eng` | Language pack passed to Tesseract fallback (`eng+hin` supported via apt package) |
+| `TESSERACT_MIN_CONFIDENCE` | `40` | Minimum word confidence threshold (`0`–`100`) retained by Tesseract fallback |
 
 When launching `docker-compose.gpu.yml`, the ML worker overlay additionally sets:
 - `TTS_GPU_ENABLED=true` and `TTS_DEVICE=cuda` (with Kokoro ONNX model `kokoro-v1.0.onnx`)
-- `PADDLE_USE_GPU=1` for GPU-accelerated PaddleOCR
+- `PADDLE_USE_GPU=0` (CPU PaddleOCR fallback avoids CUDA 11/cuDNN 8 vs CUDA 12/cuDNN 9 conflict with GPU Kokoro TTS)
 - Celery GPU queues: `ingest_ocr_gpu,studio_tts_gpu`
 
 ## Rate Limiting (`RedisTokenBucketBackend`)

@@ -47,8 +47,8 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     "trafilatura>=1.10" \
     "youtube-transcript-api>=0.6" \
     "tiktoken>=0.7" \
-    # PaddleOCR — GPU build (falls back to CPU if CUDA unavailable)
-    "paddlepaddle-gpu>=2.6,<3; sys_platform=='linux'" \
+    # PaddleOCR — CPU build (CUDA 12.4 + cuDNN 9 base serves ONNX Runtime GPU TTS)
+    "paddlepaddle>=2.6,<3" \
     "paddleocr>=2.8,<3" \
     # Tesseract Python binding
     "pytesseract>=0.3" \
@@ -88,8 +88,14 @@ LABEL org.opencontainers.image.title="notebooklm-worker-ml-gpu" \
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
-# Set to "0" in docker-compose for CPU-only fallback
-ENV PADDLE_USE_GPU=1
+# PaddlePaddle 2.6 CPU fallback avoids CUDA 11/cuDNN 8 vs CUDA 12/cuDNN 9 conflict;
+# CUDA 12.4 GPU remains active for Kokoro ONNX TTS and faster-whisper.
+ENV PADDLE_USE_GPU=0
+ENV PADDLE_OCR_LANG=en
+ENV PADDLE_ENABLE_MKLDNN=false
+ENV PADDLE_IR_OPTIM=false
+ENV TESSERACT_LANG=eng
+ENV TESSERACT_MIN_CONFIDENCE=40
 ENV CUDA_VISIBLE_DEVICES=0
 
 RUN apt-get update && apt-get install -y --no-install-recommends \

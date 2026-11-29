@@ -64,6 +64,11 @@ LABEL org.opencontainers.image.title="notebooklm-worker-ml-cpu" \
 
 ENV PYTHONUNBUFFERED=1
 ENV PADDLE_USE_GPU=0
+ENV PADDLE_OCR_LANG=en
+ENV PADDLE_ENABLE_MKLDNN=false
+ENV PADDLE_IR_OPTIM=false
+ENV TESSERACT_LANG=eng
+ENV TESSERACT_MIN_CONFIDENCE=40
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 libgomp1 libmagic1 \
