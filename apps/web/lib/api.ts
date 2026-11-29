@@ -14,6 +14,7 @@ import {
   ConfirmUploadResponse,
   DeleteResponse,
   Notebook,
+  NotebookUsage,
   Source,
   SourceContentResponse,
   SourceViewUrlResponse,
@@ -26,23 +27,40 @@ import {
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+export class UnauthorizedError extends Error {
+  constructor(message = "Session expired. Please sign in again.") {
+    super(message);
+    this.name = "UnauthorizedError";
+  }
+}
+
 class ApiClient {
   private tokenKey = "notebook_auth_token";
+  private userEmailKey = "notebook_auth_email";
 
   getToken(): string | null {
     if (typeof window === "undefined") return null;
     return localStorage.getItem(this.tokenKey);
   }
 
-  setToken(token: string): void {
+  getStoredEmail(): string | null {
+    if (typeof window === "undefined") return null;
+    return localStorage.getItem(this.userEmailKey);
+  }
+
+  setToken(token: string, email?: string): void {
     if (typeof window !== "undefined") {
       localStorage.setItem(this.tokenKey, token);
+      if (email) {
+        localStorage.setItem(this.userEmailKey, email);
+      }
     }
   }
 
   clearToken(): void {
     if (typeof window !== "undefined") {
       localStorage.removeItem(this.tokenKey);
+      localStorage.removeItem(this.userEmailKey);
     }
   }
 
@@ -74,6 +92,10 @@ class ApiClient {
       } catch {
         errorDetail = `${res.status} ${res.statusText}`;
       }
+      if (res.status === 401 && !endpoint.startsWith("/auth/")) {
+        this.clearToken();
+        throw new UnauthorizedError(errorDetail);
+      }
       throw new Error(errorDetail);
     }
 
@@ -91,7 +113,7 @@ class ApiClient {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
-    this.setToken(data.token);
+    this.setToken(data.token, data.user?.email || email);
     return data;
   }
 
@@ -100,7 +122,7 @@ class ApiClient {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
-    this.setToken(data.token);
+    this.setToken(data.token, data.user?.email || email);
     return data;
   }
 
@@ -135,6 +157,10 @@ class ApiClient {
     return this.request<DeleteResponse>(`/notebooks/${id}`, {
       method: "DELETE",
     });
+  }
+
+  async getNotebookUsage(notebookId: string): Promise<NotebookUsage> {
+    return this.request<NotebookUsage>(`/notebooks/${notebookId}/usage`);
   }
 
   // ── Sources ────────────────────────────────────────────────────────────────
@@ -223,6 +249,12 @@ class ApiClient {
     });
   }
 
+  async reingestSource(sourceId: string): Promise<ConfirmUploadResponse> {
+    return this.request<ConfirmUploadResponse>(`/sources/${sourceId}/reingest`, {
+      method: "POST",
+    });
+  }
+
   async getSourceViewUrl(sourceId: string): Promise<SourceViewUrlResponse> {
     return this.request<SourceViewUrlResponse>(`/sources/${sourceId}/view-url`);
   }
@@ -268,7 +300,8 @@ class ApiClient {
       }) => void;
       onDone?: (data: { message_id: string; usage: any }) => void;
       onError?: (error: any) => void;
-    }
+    },
+    signal?: AbortSignal
   ): Promise<void> {
     const url = `${API_BASE_URL}/notebooks/${notebookId}/chat`;
     const headers: Record<string, string> = {
@@ -283,6 +316,7 @@ class ApiClient {
       method: "POST",
       headers,
       body: JSON.stringify(req),
+      signal,
     });
 
     if (!res.ok) {
@@ -292,6 +326,12 @@ class ApiClient {
         errDetail = errorJson.detail || errorJson.message || errDetail;
       } catch {
         errDetail = `${res.status} ${res.statusText}`;
+      }
+      if (res.status === 401) {
+        this.clearToken();
+        const err = new UnauthorizedError(errDetail);
+        callbacks.onError?.(err);
+        throw err;
       }
       const err = new Error(errDetail);
       callbacks.onError?.(err);

@@ -364,3 +364,14 @@ export interface ArtifactCreateResponse {
   status: string;
 }
 
+export interface NotebookUsage {
+  notebook_id?: string | null;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  assistant_messages: number;
+  cache_hits: number;
+  avg_ttft_ms?: number | null;
+}
+
