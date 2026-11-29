@@ -41,7 +41,14 @@ class QueryRewriter:
     """Anaphora-aware query rewriter with heuristic bypass."""
 
     def __init__(self, gateway: LLMGateway | None = None) -> None:
-        self.gateway = gateway or LLMGateway()
+        self._gateway = gateway
+
+    @property
+    def gateway(self) -> LLMGateway:
+        """Lazily construct the default LLMGateway only when LLM rewriting runs."""
+        if self._gateway is None:
+            self._gateway = LLMGateway()
+        return self._gateway
 
     @staticmethod
     def has_anaphora(query: str) -> bool:
