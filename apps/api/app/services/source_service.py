@@ -11,12 +11,12 @@ from collections.abc import Sequence
 
 import structlog
 from fastapi import HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.tracing import inject_trace_headers
-from app.models.orm import Notebook, Source
+from app.models.orm import ChildChunk, Notebook, ParentChunk, Source
 from app.models.schemas import (
     ConfirmUploadResponse,
     SourceContentResponse,
@@ -189,7 +189,12 @@ async def confirm_source_upload(
     await db.commit()
     await db.refresh(source)
 
-    # Dispatch Celery background ingestion task via Celery client without importing worker
+    _dispatch_ingestion_task(source.id)
+    return ConfirmUploadResponse(status="queued")
+
+
+def _dispatch_ingestion_task(source_id: uuid.UUID) -> None:
+    """Dispatch Celery background ingestion task without importing worker modules."""
     try:
         from celery import Celery
 
@@ -200,19 +205,64 @@ async def confirm_source_upload(
         celery_client = Celery("notebook_clone", broker=broker_url)
         celery_client.send_task(
             "worker.tasks.ingestion_tasks.orchestrate_source_ingestion",
-            args=[str(source.id)],
+            args=[str(source_id)],
             queue="ingest_io",
             headers=inject_trace_headers(),
         )
-        log.info("ingestion_task_dispatched", source_id=str(source.id))
+        log.info("ingestion_task_dispatched", source_id=str(source_id))
     except Exception as exc:
         # Don't fail the HTTP request if Celery broker is temporarily unreachable
         log.warning(
             "celery_dispatch_skipped",
-            source_id=str(source.id),
+            source_id=str(source_id),
             reason=str(exc),
         )
 
+
+async def reingest_user_source(
+    db: AsyncSession,
+    source_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> ConfirmUploadResponse:
+    """Clear stored chunks/summary for a source, invalidate cache, and re-run ingestion."""
+    source = await get_user_source(db, source_id=source_id, user_id=user_id)
+
+    has_url = bool(source.type in ("url", "youtube") and source.meta and source.meta.get("url"))
+    if source.status == "pending_upload":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Source upload has not been confirmed yet",
+        )
+    if not source.storage_key and not has_url:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Source does not have an associated file or URL to reingest",
+        )
+
+    await db.execute(delete(ChildChunk).where(ChildChunk.source_id == source.id))
+    await db.execute(delete(ParentChunk).where(ParentChunk.source_id == source.id))
+
+    source.status = "queued"
+    source.total_units = 0
+    source.processed_units = 0
+    source.error = None
+    source.map_summary = None
+
+    await db.execute(
+        update(Notebook)
+        .where(Notebook.id == source.notebook_id)
+        .values(notebook_version=Notebook.notebook_version + 1)
+    )
+    await db.commit()
+    await db.refresh(source)
+
+    _dispatch_ingestion_task(source.id)
+    log.info(
+        "source_reingest_queued",
+        source_id=str(source.id),
+        notebook_id=str(source.notebook_id),
+        user_id=str(user_id),
+    )
     return ConfirmUploadResponse(status="queued")
 
 

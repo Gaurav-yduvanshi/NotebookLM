@@ -314,3 +314,55 @@ class TestSourceManagement:
         assert data["type"] == "text"
         assert "content" in data
         assert "meta" in data
+
+    async def test_reingest_source_clears_chunks_and_dispatches(
+        self,
+        client: AsyncClient,
+        auth_headers: dict[str, str],
+        user_b_headers: dict[str, str],
+        user_a_notebook: str,
+    ):
+        from unittest.mock import patch
+
+        upload_resp = await client.post(
+            f"/notebooks/{user_a_notebook}/sources/upload-url",
+            headers=auth_headers,
+            json={"filename": "scanned.pdf", "size": 2048, "mime_type": "application/pdf"},
+        )
+        source_id = upload_resp.json()["source_id"]
+
+        # Unconfirmed source cannot be reingested
+        pending_resp = await client.post(
+            f"/sources/{source_id}/reingest",
+            headers=auth_headers,
+        )
+        assert pending_resp.status_code == 400
+
+        # Confirm upload first
+        confirm_resp = await client.post(
+            f"/sources/{source_id}/confirm",
+            headers=auth_headers,
+            json={},
+        )
+        assert confirm_resp.status_code == 200
+
+        # Tenant isolation check
+        unauth_resp = await client.post(
+            f"/sources/{source_id}/reingest",
+            headers=user_b_headers,
+        )
+        assert unauth_resp.status_code == 404
+
+        with patch("app.services.source_service._dispatch_ingestion_task") as mock_dispatch:
+            reingest_resp = await client.post(
+                f"/sources/{source_id}/reingest",
+                headers=auth_headers,
+            )
+            assert reingest_resp.status_code == 200
+            assert reingest_resp.json() == {"status": "queued"}
+            mock_dispatch.assert_called_once_with(uuid.UUID(source_id))
+
+        source_resp = await client.get(f"/sources/{source_id}", headers=auth_headers)
+        assert source_resp.status_code == 200
+        assert source_resp.json()["status"] == "queued"
+        assert source_resp.json()["processed_units"] == 0

@@ -34,6 +34,7 @@ from app.services.source_service import (
     get_source_content,
     get_source_view_url,
     get_user_source,
+    reingest_user_source,
 )
 
 log = structlog.get_logger(__name__)
@@ -57,6 +58,24 @@ async def confirm_upload(
         source_id=id,
         user_id=current_user.id,
         url=body.url,
+    )
+
+
+@router.post(
+    "/{id}/reingest",
+    response_model=ConfirmUploadResponse,
+    summary="Clear extracted chunks and re-run worker ingestion pipeline for a source",
+)
+async def reingest_source(
+    id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    _: None = Depends(rate_limit_user("confirm")),
+    db: AsyncSession = Depends(get_db),
+) -> ConfirmUploadResponse:
+    return await reingest_user_source(
+        db=db,
+        source_id=id,
+        user_id=current_user.id,
     )
 
 
