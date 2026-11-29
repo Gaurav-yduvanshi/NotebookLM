@@ -77,10 +77,12 @@ class StorageService:
             "Key": key,
             "ContentType": mime_type,
         }
-        return self.presign_client.generate_presigned_url(
-            ClientMethod="put_object",
-            Params=params,
-            ExpiresIn=expires,
+        return str(
+            self.presign_client.generate_presigned_url(
+                ClientMethod="put_object",
+                Params=params,
+                ExpiresIn=expires,
+            )
         )
 
     def generate_presigned_view_url(
@@ -98,10 +100,12 @@ class StorageService:
             "Bucket": bucket_name,
             "Key": key,
         }
-        return self.presign_client.generate_presigned_url(
-            ClientMethod="get_object",
-            Params=params,
-            ExpiresIn=expires,
+        return str(
+            self.presign_client.generate_presigned_url(
+                ClientMethod="get_object",
+                Params=params,
+                ExpiresIn=expires,
+            )
         )
 
     def put_bytes(
