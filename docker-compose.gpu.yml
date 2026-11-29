@@ -15,7 +15,7 @@ services:
       dockerfile: infra/docker/Dockerfile.worker-ml
     image: notebook-clone/worker-ml:gpu
     environment:
-      PADDLE_USE_GPU: "1"
+      PADDLE_USE_GPU: "0"
       CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-0}
       TTS_GPU_ENABLED: "true"
       TTS_DEVICE: "cuda"
