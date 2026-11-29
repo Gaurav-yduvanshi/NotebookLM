@@ -43,7 +43,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 # pgvector SQLAlchemy integration
 try:
-    from pgvector.sqlalchemy import Vector  # type: ignore[import]
+    from pgvector.sqlalchemy import Vector
 except ImportError:
     # Fallback: store as JSON if pgvector package not installed locally
     # The actual VECTOR column is still created correctly in the DB via Alembic DDL.

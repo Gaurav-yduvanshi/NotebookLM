@@ -48,7 +48,7 @@ class QueryEmbeddingProvider:
         self._load_attempted = True
         try:
             import torch
-            from sentence_transformers import SentenceTransformer  # type: ignore[import]
+            from sentence_transformers import SentenceTransformer
 
             cpu_threads = max(1, min(8, (os.cpu_count() or 4) // 2))
             torch.set_num_threads(cpu_threads)

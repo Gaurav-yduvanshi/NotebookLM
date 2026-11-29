@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from unittest.mock import MagicMock
 
 import pymupdf
 import pytest
@@ -134,7 +135,7 @@ def test_prompt_builder_and_query_rewriter_compatibility() -> None:
     dataset = load_eval_dataset(dataset_dir=DEFAULT_DATASET_DIR)
 
     # Multi-turn English cases should trigger QueryRewriter anaphora detection
-    rewriter = QueryRewriter()
+    rewriter = QueryRewriter(gateway=MagicMock())
     en_multi_turn = [
         c for c in dataset.cases if c.language == "en" and c.conversation_history
     ]

@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import math
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import bindparam, text
+from sqlalchemy import RowMapping, TextClause, bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 EMBEDDING_DIMENSION = 1024
@@ -148,7 +149,7 @@ class HybridRetriever:
         if normalized_source_ids == []:
             return [], RetrievalDiagnostics(0, 0, 0, 0)
 
-        vector_rows: list[Any] = []
+        vector_rows: Sequence[RowMapping] = ()
         if query_embedding is not None:
             await session.execute(
                 text("SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)")
@@ -307,7 +308,7 @@ class HybridRetriever:
         )
 
     @staticmethod
-    def _vector_statement(source_ids: list[uuid.UUID] | None):
+    def _vector_statement(source_ids: list[uuid.UUID] | None) -> TextClause:
         source_filter = (
             "AND source_id = ANY(CAST(:source_ids AS uuid[]))" if source_ids is not None else ""
         )
@@ -324,7 +325,7 @@ class HybridRetriever:
         """)
 
     @staticmethod
-    def _bm25_statement(source_ids: list[uuid.UUID] | None):
+    def _bm25_statement(source_ids: list[uuid.UUID] | None) -> TextClause:
         pushdown_terms = [
             "paradedb.term('notebook_id', CAST(:notebook_term AS text))",
             "paradedb.match(CAST('text' AS text), CAST(:query_text AS text))",
@@ -353,7 +354,7 @@ class HybridRetriever:
     @staticmethod
     def _add_ranked_rows(
         fused: dict[uuid.UUID, dict[str, Any]],
-        rows: list[Any],
+        rows: Sequence[RowMapping],
         rank_type: str,
         rrf_k: int,
     ) -> None:

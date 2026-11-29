@@ -88,7 +88,7 @@ class Settings(BaseSettings):
     RAG_WARMUP_ON_STARTUP: bool = False
 
     # ── CORS ─────────────────────────────────────────────────────────────────
-    CORS_ORIGINS: list[AnyHttpUrl] = ["http://localhost:3000"]
+    CORS_ORIGINS: list[AnyHttpUrl] = [AnyHttpUrl("http://localhost:3000")]
 
     # ── Ingestion ────────────────────────────────────────────────────────────
     # Maximum raw upload size in bytes (default: 200 MB)

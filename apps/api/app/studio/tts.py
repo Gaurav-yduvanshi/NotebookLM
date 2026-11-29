@@ -234,7 +234,7 @@ class KokoroTTSProvider:
                 )
 
         # Fallback to HuggingFace Hub only when explicitly targeting an HF repo mirror
-        from huggingface_hub import hf_hub_download  # type: ignore[import]
+        from huggingface_hub import hf_hub_download
 
         try:
             return hf_hub_download(repo_id=self.model_id, filename=f"onnx/{filename}")
@@ -256,8 +256,8 @@ class KokoroTTSProvider:
             if self._kokoro is not None:
                 return self._kokoro
 
-            import onnxruntime as ort  # type: ignore[import]
-            from kokoro_onnx import Kokoro  # type: ignore[import]
+            import onnxruntime as ort
+            from kokoro_onnx import Kokoro
 
             m_path, v_path = self._resolve_model_files()
 
@@ -336,7 +336,7 @@ class KokoroTTSProvider:
         return self._local_sem
 
     def _sync_create_wav(self, text: str, voice: str, speed: float) -> bytes:
-        import soundfile as sf  # type: ignore[import]
+        import soundfile as sf
 
         kokoro = self._load_model()
         samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
@@ -394,7 +394,7 @@ class EdgeTTSProvider:
         speed: float = 1.0,
         prosody: ProsodyHint | None = None,
     ) -> tuple[bytes, Literal["wav", "mp3"]]:
-        import edge_tts  # type: ignore[import]
+        import edge_tts
 
         pct = round((speed - 1.0) * 100)
         rate_str = f"{pct:+d}%"

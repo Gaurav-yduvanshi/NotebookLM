@@ -222,6 +222,8 @@ def resolve_and_validate_hostname(hostname: str, port: int) -> list[str]:
     safe_ips: list[str] = []
     for _family, _socktype, _proto, _canonname, sockaddr in addr_info:
         ip_str = sockaddr[0]
+        if not isinstance(ip_str, str):
+            continue
         try:
             ip_obj = ipaddress.ip_address(ip_str)
             validate_ip_address(ip_obj)
