@@ -1,39 +1,146 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  /* ── Editorial Paper (Light Theme) ──────────────────────────────────────── */
   :root {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 240 4.9% 83.9%;
-    --card: 240 10% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 0 0% 100%;
-    --radius: 0.5rem;
+    --bg-base: 42 24% 97%;
+    --bg-surface: 0 0% 100%;
+    --bg-elevated: 40 20% 94%;
+    --bg-subtle: 38 14% 90%;
+
+    --ink-primary: 222 28% 12%;
+    --ink-secondary: 220 12% 36%;
+    --ink-muted: 220 9% 52%;
+
+    --border-hairline: 36 14% 86%;
+    --accent: 224 84% 52%;
+    --accent-soft: 224 85% 94%;
+    --accent-foreground: 0 0% 100%;
+
+    --background: 42 24% 97%;
+    --foreground: 222 28% 12%;
+    --border: 36 14% 86%;
+    --input: 36 14% 86%;
+    --ring: 224 84% 52%;
+    --radius: 0.75rem;
+  }
+
+  /* ── Obsidian Studio (Dark Theme) ───────────────────────────────────────── */
+  .dark {
+    --bg-base: 228 20% 5%;
+    --bg-surface: 228 17% 8%;
+    --bg-elevated: 228 15% 12%;
+    --bg-subtle: 228 14% 16%;
+
+    --ink-primary: 220 20% 95%;
+    --ink-secondary: 220 13% 70%;
+    --ink-muted: 220 10% 48%;
+
+    --border-hairline: 226 14% 17%;
+    --accent: 221 92% 62%;
+    --accent-soft: 221 75% 16%;
+    --accent-foreground: 0 0% 100%;
+
+    --background: 228 20% 5%;
+    --foreground: 220 20% 95%;
+    --border: 226 14% 17%;
+    --input: 226 14% 17%;
+    --ring: 221 92% 62%;
   }
 
   * {
-    border-color: hsl(var(--border));
+    border-color: hsl(var(--border-hairline));
   }
 
   body {
-    background-color: #090a0f;
-    color: #f3f4f6;
+    background-color: hsl(var(--bg-base));
+    color: hsl(var(--ink-primary));
     font-feature-settings: "rlig" 1, "calt" 1, "tnum" 1;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 }
 
-/* Custom minimal scrollbar */
+/* Editorial prose rhythm inside AI responses & Studio documents */
+.streamdown-chat-wrapper {
+  font-size: 0.9375rem; /* 15px readable synthesis body */
+  line-height: 1.68;
+  color: hsl(var(--ink-primary));
+}
+
+.streamdown-chat-wrapper p {
+  margin-top: 0.55rem;
+  margin-bottom: 0.55rem;
+}
+
+.streamdown-chat-wrapper p:first-child {
+  margin-top: 0;
+}
+
+.streamdown-chat-wrapper p:last-child {
+  margin-bottom: 0;
+}
+
+.streamdown-chat-wrapper h1,
+.streamdown-chat-wrapper h2,
+.streamdown-chat-wrapper h3 {
+  font-family: var(--font-serif), Georgia, serif;
+  color: hsl(var(--ink-primary));
+  margin-top: 1.15rem;
+  margin-bottom: 0.45rem;
+  letter-spacing: -0.015em;
+}
+
+.streamdown-chat-wrapper h2 {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.streamdown-chat-wrapper h3 {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.streamdown-chat-wrapper ul,
+.streamdown-chat-wrapper ol {
+  padding-left: 1.35rem;
+  margin: 0.55rem 0;
+}
+
+.streamdown-chat-wrapper li {
+  margin: 0.25rem 0;
+}
+
+.streamdown-chat-wrapper blockquote {
+  border-left: 2px solid hsl(var(--accent));
+  padding-left: 0.85rem;
+  color: hsl(var(--ink-secondary));
+  font-style: italic;
+  margin: 0.75rem 0;
+}
+
+.streamdown-chat-wrapper table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  margin: 0.75rem 0;
+}
+
+.streamdown-chat-wrapper th,
+.streamdown-chat-wrapper td {
+  border: 1px solid hsl(var(--border-hairline));
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+}
+
+.streamdown-chat-wrapper th {
+  background-color: hsl(var(--bg-elevated));
+  font-weight: 600;
+}
+
+/* Custom minimal theme-aware scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -44,10 +151,38 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: hsl(var(--ink-muted) / 0.25);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: hsl(var(--ink-muted) / 0.45);
+}
+
+/* Flip card perspective utilities for Studio Flashcards */
+.perspective-1000 {
+  perspective: 1000px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
 }

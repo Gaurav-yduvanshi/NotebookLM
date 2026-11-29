@@ -1,11 +1,32 @@
 import type { Metadata } from "next";
+import { Newsreader, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "streamdown/styles.css";
 import "katex/dist/katex.min.css";
 import "./globals.css";
+import { AppProviders } from "../components/providers/AppProviders";
+
+const fontSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const fontSerif = Newsreader({
+  subsets: ["latin"],
+  variable: "--font-serif",
+  display: "swap",
+});
+
+const fontMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "NotebookLM Clone - Grounded AI Research & Synthesis",
-  description: "Enterprise NotebookLM Clone with RAG, Audio Studio, and Multi-modal Ingestion",
+  title: "NotebookLM Studio — Grounded AI Research & Synthesis",
+  description:
+    "Grounded multi-modal research notebook with verifiable citations, Studio synthesis, and two-host Audio Overviews.",
 };
 
 export default function RootLayout({
@@ -14,9 +35,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-[#090a0f] text-slate-100 font-sans antialiased selection:bg-blue-600/30 selection:text-blue-200">
-        {children}
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${fontSans.variable} ${fontSerif.variable} ${fontMono.variable}`}
+    >
+      <body className="min-h-screen bg-canvas text-ink-primary font-sans antialiased selection:bg-accent/25 selection:text-ink-primary">
+        <AppProviders>{children}</AppProviders>
       </body>
     </html>
   );

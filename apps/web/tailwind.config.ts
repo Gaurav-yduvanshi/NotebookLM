@@ -1,9 +1,11 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
+  darkMode: "class",
   content: [
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
+    "./contexts/**/*.{js,ts,jsx,tsx,mdx}",
     "./node_modules/streamdown/dist/*.js",
     "./node_modules/@streamdown/code/dist/*.js",
     "./node_modules/@streamdown/math/dist/*.js",
@@ -12,11 +14,26 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        border: "hsl(var(--border))",
-        input: "hsl(var(--input))",
-        ring: "hsl(var(--ring))",
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
+        border: "hsl(var(--border-hairline))",
+        hairline: "hsl(var(--border-hairline))",
+        input: "hsl(var(--border-hairline))",
+        ring: "hsl(var(--accent))",
+        background: "hsl(var(--bg-base))",
+        foreground: "hsl(var(--ink-primary))",
+        canvas: "hsl(var(--bg-base))",
+        panel: "hsl(var(--bg-surface))",
+        elevated: "hsl(var(--bg-elevated))",
+        subtle: "hsl(var(--bg-subtle))",
+        ink: {
+          primary: "hsl(var(--ink-primary))",
+          secondary: "hsl(var(--ink-secondary))",
+          muted: "hsl(var(--ink-muted))",
+        },
+        accent: {
+          DEFAULT: "hsl(var(--accent))",
+          soft: "hsl(var(--accent-soft))",
+          foreground: "hsl(var(--accent-foreground))",
+        },
         surface: {
           50: "#18181b",
           100: "#121215",
@@ -33,19 +50,41 @@ const config: Config = {
       },
       fontFamily: {
         sans: [
-          "Inter",
+          "var(--font-sans)",
           "-apple-system",
           "BlinkMacSystemFont",
           "Segoe UI",
           "Roboto",
-          "Helvetica Neue",
-          "Arial",
           "sans-serif",
+        ],
+        serif: [
+          "var(--font-serif)",
+          "Georgia",
+          "Cambria",
+          "Times New Roman",
+          "serif",
+        ],
+        mono: [
+          "var(--font-mono)",
+          "ui-monospace",
+          "SFMono-Regular",
+          "Menlo",
+          "monospace",
         ],
       },
       boxShadow: {
-        subtle: "0 1px 2px 0 rgba(0, 0, 0, 0.4)",
-        panel: "0 4px 20px -2px rgba(0, 0, 0, 0.5)",
+        subtle: "0 1px 2px 0 rgba(0, 0, 0, 0.08)",
+        panel: "0 10px 30px -10px rgba(0, 0, 0, 0.25)",
+        popover: "0 18px 40px -12px rgba(0, 0, 0, 0.35)",
+      },
+      keyframes: {
+        "eq-bar": {
+          "0%, 100%": { transform: "scaleY(0.35)" },
+          "50%": { transform: "scaleY(1)" },
+        },
+      },
+      animation: {
+        "eq-bar": "eq-bar 0.9s ease-in-out infinite",
       },
     },
   },
