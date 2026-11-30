@@ -15,6 +15,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
+import {
+  extractClipboardImages,
+  inferMimeType,
+  SOURCE_FILE_ACCEPT,
+} from "../../lib/imageUtils";
 
 interface UploadModalProps {
   isOpen: boolean;
@@ -89,7 +94,7 @@ export function UploadModal({
 
     try {
       updateItem({ status: "uploading", progress: 5 });
-      const mimeType = file.type || "application/octet-stream";
+      const mimeType = inferMimeType(file);
       const { source_id, put_url, headers } = await api.getUploadUrl(notebookId, {
         filename: file.name,
         size: file.size,
@@ -258,9 +263,19 @@ export function UploadModal({
     }
   };
 
+  const handleModalPaste = (e: React.ClipboardEvent) => {
+    if (activeTab !== "file" || uploading || fileQueue.length > 0) return;
+    const pastedImages = extractClipboardImages(e.clipboardData);
+    if (pastedImages.length > 0) {
+      e.preventDefault();
+      uploadFilesBatch(pastedImages);
+    }
+  };
+
   return (
     <div
       onClick={handleClose}
+      onPaste={handleModalPaste}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm"
     >
       <div
@@ -400,7 +415,7 @@ export function UploadModal({
                   ref={fileInputRef}
                   onChange={handleFileSelect}
                   className="hidden"
-                  accept=".pdf,.docx,.doc,.pptx,.txt,.md,.csv,.mp3,.wav,.m4a,.ogg,.png,.jpg,.jpeg"
+                  accept={SOURCE_FILE_ACCEPT}
                 />
 
                 <div className="h-11 w-11 rounded-xl bg-accent-soft border border-accent/25 flex items-center justify-center text-accent mb-3">
@@ -408,11 +423,12 @@ export function UploadModal({
                 </div>
 
                 <p className="text-sm font-medium text-ink-primary text-center">
-                  Drag &amp; drop files here, or{" "}
-                  <span className="text-accent underline underline-offset-2">browse</span>
+                  Drag &amp; drop files here,{" "}
+                  <span className="text-accent underline underline-offset-2">browse</span>, or paste
+                  screenshots
                 </p>
                 <p className="text-xs text-ink-muted mt-1 text-center">
-                  Supports multi-file upload up to 200 MB per file
+                  Supports multi-file upload up to 200 MB &bull; Ctrl+V pastes clipboard images
                 </p>
               </div>
 

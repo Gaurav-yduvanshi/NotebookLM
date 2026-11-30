@@ -45,7 +45,10 @@ def infer_source_type(filename: str, mime_type: str) -> str:
         return "pptx"
     if mime.startswith("audio/") or fn.endswith((".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac")):
         return "audio"
-    if mime.startswith("image/") or fn.endswith((".png", ".jpg", ".jpeg", ".webp")):
+    if (
+        (mime.startswith("image/") and "svg" not in mime)
+        or fn.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tiff"))
+    ):
         return "image"
     if "html" in mime or fn.endswith((".html", ".htm")):
         return "url"

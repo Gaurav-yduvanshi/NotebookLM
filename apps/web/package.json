@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --test components/chat/__tests__/*.test.mjs hooks/__tests__/*.test.mjs"
+    "test": "node --test components/chat/__tests__/*.test.mjs hooks/__tests__/*.test.mjs lib/__tests__/*.test.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.1",

@@ -475,3 +475,8 @@ class LLMGateway:
     def usage_totals(self) -> UsageTotals:
         """Return a snapshot of cumulative usage recorded by this gateway."""
         return self._totals
+
+    @property
+    def supports_vision(self) -> bool:
+        """Return True when the configured adapter supports image_url chat inputs."""
+        return self.provider_name in {"nvidia", "openai", "ollama"}

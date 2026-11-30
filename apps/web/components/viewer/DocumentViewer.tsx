@@ -11,6 +11,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import type { BoundingBoxHighlight } from "./PdfCanvas";
+import { ImageViewer } from "./ImageViewer";
 import { TextViewer } from "./TextViewer";
 import { MediaViewer } from "./MediaViewer";
 
@@ -213,24 +214,16 @@ export function DocumentViewer({
             </PdfErrorBoundary>
           ))}
 
-        {source.type === "image" &&
-          (loadingUrl ? (
-            <div className="h-full flex items-center justify-center text-ink-muted">
-              <Loader2 className="w-6 h-6 animate-spin text-accent" />
-            </div>
-          ) : viewUrl ? (
-            <div className="h-full flex flex-col items-center justify-center bg-elevated/50 rounded-xl border border-hairline p-4 overflow-auto">
-              <img
-                src={viewUrl}
-                alt={source.title}
-                className="max-w-full max-h-full object-contain rounded-lg shadow-panel"
-              />
-            </div>
-          ) : (
-            <div className="h-full flex flex-col items-center justify-center text-ink-muted text-xs">
-              Unable to load image preview
-            </div>
-          ))}
+        {source.type === "image" && (
+          <ImageViewer
+            source={source}
+            fileUrl={viewUrl}
+            loadingUrl={loadingUrl}
+            error={error}
+            highlights={highlights}
+            onClearHighlights={onClearHighlights}
+          />
+        )}
 
         {(source.type === "docx" ||
           source.type === "pptx" ||

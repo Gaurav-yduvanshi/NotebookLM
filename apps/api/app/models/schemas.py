@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 from app.studio.tts import TTSModelOption as TTSModelOption
 from app.studio.tts import TTSProviderName as TTSProviderName
@@ -137,15 +137,50 @@ class AudioGenerationOptions(BaseModel):
     style: str | None = Field(default=None, max_length=64)
     rules: list[str] = Field(default_factory=list)
 
+class ChatAttachmentUploadUrlRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    size: int = Field(gt=0, le=15 * 1024 * 1024, description="Image size in bytes (max 15 MB)")
+    mime_type: Literal["image/png", "image/jpeg", "image/webp", "image/gif"]
+
+
+class ChatAttachmentUploadUrlResponse(BaseModel):
+    attachment_id: uuid.UUID
+    storage_key: str
+    put_url: str
+    view_url: str
+    headers: dict[str, str] = {}
+
+
+class ChatAttachmentIn(BaseModel):
+    id: uuid.UUID
+    storage_key: str = Field(min_length=1, max_length=512)
+    mime_type: Literal["image/png", "image/jpeg", "image/webp", "image/gif"]
+    filename: str = Field(min_length=1, max_length=255)
+    size: int | None = Field(default=None, ge=1)
+    width: int | None = Field(default=None, ge=1)
+    height: int | None = Field(default=None, ge=1)
+
+
+class ChatAttachmentOut(ChatAttachmentIn):
+    view_url: str | None = None
+
+
 class ChatRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=4096)
+    question: str = Field(default="", max_length=4096)
     conversation_id: uuid.UUID | None = None
     source_ids: list[uuid.UUID] | None = None
     tts_provider: TTSProviderName | None = None
+    attachments: list[ChatAttachmentIn] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="after")
+    def _require_question_or_attachment(self) -> ChatRequest:
+        if not self.question.strip() and not self.attachments:
+            raise ValueError("Provide a text question or attach at least one image.")
+        return self
 
 
 class CitationLocator(BaseModel):
-    type: Literal["pdf", "docx", "pptx", "url", "audio", "youtube", "text"]
+    type: Literal["pdf", "docx", "pptx", "url", "audio", "youtube", "text", "image"]
     page: int | None = None
     bboxes: list[Any] | None = None
     char_start: int | None = None
@@ -172,6 +207,7 @@ class MessageOut(OrmBase):
     content: str
     citations: list[CitationOut] = []
     selected_source_ids: list[str] = []
+    attachments: list[ChatAttachmentOut] = Field(default_factory=list)
     usage: dict[str, Any] = {}
     created_at: datetime
 

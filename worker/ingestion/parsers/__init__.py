@@ -14,6 +14,7 @@ from worker.ingestion.parsers.base import (
 )
 from worker.ingestion.parsers.audio import AudioParser
 from worker.ingestion.parsers.docx import DocxParser
+from worker.ingestion.parsers.image import ImageParser
 from worker.ingestion.parsers.pdf import PyMuPDFParser
 from worker.ingestion.parsers.pptx import PptxParser
 from worker.ingestion.parsers.tables import RawTable, TableExtractor
@@ -34,6 +35,7 @@ __all__ = [
     "TrafilaturaWebParser",
     "YouTubeTranscriptParser",
     "AudioParser",
+    "ImageParser",
     "TableExtractor",
     "RawTable",
 ]

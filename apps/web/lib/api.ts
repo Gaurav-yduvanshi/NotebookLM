@@ -10,6 +10,9 @@ import {
   ArtifactKind,
   AudioGenerationOptions,
   AuthResponse,
+  ChatAttachment,
+  ChatAttachmentUploadUrlRequest,
+  ChatAttachmentUploadUrlResponse,
   ConfirmUploadRequest,
   ConfirmUploadResponse,
   DeleteResponse,
@@ -270,6 +273,19 @@ class ApiClient {
   }
 
   // ── Chat & Messages ────────────────────────────────────────────────────────
+  async getChatAttachmentUploadUrl(
+    notebookId: string,
+    req: ChatAttachmentUploadUrlRequest
+  ): Promise<ChatAttachmentUploadUrlResponse> {
+    return this.request<ChatAttachmentUploadUrlResponse>(
+      `/notebooks/${notebookId}/chat/attachments/upload-url`,
+      {
+        method: "POST",
+        body: JSON.stringify(req),
+      }
+    );
+  }
+
   async getMessages(
     notebookId: string,
     conversationId?: string
@@ -287,9 +303,14 @@ class ApiClient {
       conversation_id?: string;
       source_ids?: string[];
       tts_provider?: TTSProviderName;
+      attachments?: ChatAttachment[];
     },
     callbacks: {
-      onStreamStart?: (data: { message_id: string; conversation_id: string }) => void;
+      onStreamStart?: (data: {
+        message_id: string;
+        conversation_id: string;
+        attachments?: ChatAttachment[];
+      }) => void;
       onToken?: (text: string) => void;
       onCitationVerify?: (citation: any) => void;
       onArtifactCreated?: (data: {

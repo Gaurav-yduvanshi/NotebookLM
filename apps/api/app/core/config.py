@@ -96,6 +96,11 @@ class Settings(BaseSettings):
     # Page batch size for Stage 1 extraction chord
     INGESTION_PAGE_BATCH_SIZE: int = 10
 
+    # ── Chat Multimodal Attachments ──────────────────────────────────────────
+    CHAT_MAX_IMAGES_PER_MESSAGE: int = Field(default=4, ge=1, le=8)
+    CHAT_IMAGE_MAX_BYTES: int = Field(default=15 * 1024 * 1024, ge=1024)
+    CHAT_IMAGE_MAX_DIMENSION: int = Field(default=2048, ge=512, le=4096)
+
     # ── OCR / Scanned PDF Extraction ─────────────────────────────────────────
     OCR_VLM_ENABLED: bool = True
     OCR_VLM_MODEL: str = ""

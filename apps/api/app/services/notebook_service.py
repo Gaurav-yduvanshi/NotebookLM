@@ -12,7 +12,8 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.orm import Notebook
+from app.models.orm import Conversation, Message, Notebook
+from app.services.storage_service import storage_service
 
 log = structlog.get_logger(__name__)
 
@@ -108,6 +109,21 @@ async def delete_user_notebook(
     notebook = await get_user_notebook(db, notebook_id=notebook_id, user_id=user_id)
     if not notebook:
         return False
+
+    # Best-effort cleanup of stored chat attachment objects before cascade delete
+    att_stmt = (
+        select(Message.attachments)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(Conversation.notebook_id == notebook_id)
+    )
+    att_res = await db.execute(att_stmt)
+    for att_list in att_res.scalars().all():
+        if not isinstance(att_list, list):
+            continue
+        for att in att_list:
+            key = att.get("storage_key") if isinstance(att, dict) else None
+            if isinstance(key, str) and key:
+                storage_service.delete_object(key)
 
     await db.delete(notebook)
     await db.flush()

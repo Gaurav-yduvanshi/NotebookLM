@@ -40,6 +40,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     "celery>=5.4" \
     "pgvector>=0.3" \
     "packaging>=24.0" \
+    "Pillow>=10.0" \
     "sentence-transformers>=3.1"
 
 # ── Stage 2: Runtime ─────────────────────────────────────────────────────────

@@ -52,6 +52,7 @@ class ParentContext:
     token_count: int
     best_rerank_score: float
     primary_child_id: uuid.UUID
+    source_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,7 +145,8 @@ async def preload_parent_context(
                    p.page_start,
                    p.page_end,
                    p.token_count,
-                   s.title AS source_title
+                   s.title AS source_title,
+                   s.type AS source_type
             FROM parent_chunks p
             JOIN sources s ON s.id = p.source_id
             WHERE p.id IN :parent_ids
@@ -164,7 +166,8 @@ async def preload_parent_context(
                    p.page_start,
                    p.page_end,
                    p.token_count,
-                   s.title AS source_title
+                   s.title AS source_title,
+                   s.type AS source_type
             FROM parent_chunks p
             JOIN sources s ON s.id = p.source_id
             WHERE p.id = ANY(CAST(:parent_ids AS uuid[]))
@@ -269,6 +272,7 @@ async def preload_parent_context(
                 token_count=row["token_count"],
                 best_rerank_score=best_score,
                 primary_child_id=primary_child_id,
+                source_type=row.get("source_type"),
             )
         )
 

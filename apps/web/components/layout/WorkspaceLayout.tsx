@@ -33,10 +33,15 @@ import {
   FileText,
   MessageSquarePlus,
   MessageSquare,
+  ImagePlus,
+  X,
+  AlertCircle,
 } from "lucide-react";
 import {
   Artifact,
   ArtifactKind,
+  ChatAttachment,
+  ChatImageMimeType,
   ChatMessage,
   Citation,
   MediaSeek,
@@ -48,6 +53,15 @@ import {
 } from "../../lib/types";
 import type { BoundingBoxHighlight } from "../viewer/PdfCanvas";
 import { api, UnauthorizedError } from "../../lib/api";
+import {
+  CHAT_IMAGE_ACCEPT,
+  MAX_CHAT_IMAGE_BYTES,
+  MAX_CHAT_IMAGES_PER_MESSAGE,
+  ensureNamedImageFile,
+  extractClipboardImages,
+  normalizeChatImageMime,
+  readImageDimensions,
+} from "../../lib/imageUtils";
 import { Header } from "./Header";
 import { CommandPalette } from "./CommandPalette";
 import { SourceList } from "../sources/SourceList";
@@ -66,6 +80,16 @@ interface WorkspaceLayoutProps {
 
 type RightTab = "studio" | "viewer";
 type MobileTab = "sources" | "chat" | "studio" | "viewer";
+
+interface PendingChatAttachment {
+  id: string;
+  file: File;
+  mimeType: ChatImageMimeType;
+  previewUrl: string;
+  status: "uploading" | "ready" | "error";
+  uploaded?: ChatAttachment;
+  error?: string;
+}
 
 const PROCESSING_STATUSES = new Set<SourceStatus>([
   "pending_upload",
@@ -189,10 +213,19 @@ function buildConversationMarkdown(
   ];
 
   for (const msg of messages) {
-    if (!msg.content.trim()) continue;
+    const hasAttachments = Boolean(msg.attachments && msg.attachments.length > 0);
+    if (!msg.content.trim() && !hasAttachments) continue;
     lines.push(msg.role === "user" ? "## Question" : "## Grounded Answer");
     lines.push("");
-    lines.push(msg.content.trim());
+    if (msg.content.trim()) {
+      lines.push(msg.content.trim());
+    }
+    if (msg.attachments && msg.attachments.length > 0) {
+      if (msg.content.trim()) lines.push("");
+      for (const att of msg.attachments) {
+        lines.push(`- [Attached image: ${att.filename}]`);
+      }
+    }
     if (msg.citations && msg.citations.length > 0) {
       lines.push("");
       lines.push("**Citations:**");
@@ -272,6 +305,9 @@ export function WorkspaceLayout({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
   const [inputValue, setInputValue] = useState("");
+  const [pendingAttachments, setPendingAttachments] = useState<PendingChatAttachment[]>([]);
+  const [isComposerDragging, setIsComposerDragging] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(true);
   const [autoScroll, setAutoScroll] = useState(true);
@@ -281,6 +317,8 @@ export function WorkspaceLayout({
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const chatImageInputRef = useRef<HTMLInputElement>(null);
+  const pendingObjectUrlsRef = useRef<Set<string>>(new Set());
 
   // Track responsive breakpoint without mounting duplicate heavy panels
   useEffect(() => {
@@ -290,6 +328,18 @@ export function WorkspaceLayout({
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, []);
+
+  // Allow Escape to close fullscreen image lightbox cleanly
+  useEffect(() => {
+    if (!lightboxImage) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setLightboxImage(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxImage]);
 
   // Load persisted TTS preference
   useEffect(() => {
@@ -420,15 +470,20 @@ export function WorkspaceLayout({
     }
   }, [liveSources, onRefreshSources]);
 
-  // Cleanup all EventSources & active chat stream on unmount
+  // Cleanup all EventSources, active chat stream, and preview object URLs on unmount
   useEffect(() => {
     const map = eventSourcesRef.current;
+    const objUrls = pendingObjectUrlsRef.current;
     return () => {
       for (const es of map.values()) {
         es.close();
       }
       map.clear();
       abortControllerRef.current?.abort();
+      for (const url of objUrls) {
+        URL.revokeObjectURL(url);
+      }
+      objUrls.clear();
     };
   }, []);
 
@@ -446,6 +501,7 @@ export function WorkspaceLayout({
           content: m.content,
           created_at: m.created_at,
           citations: m.citations || [],
+          attachments: m.attachments || [],
           status: m.status || "completed",
           artifact_id: m.artifact_id,
           artifact_kind: m.artifact_kind,
@@ -627,7 +683,7 @@ export function WorkspaceLayout({
 
       const locatorType = citation.locator?.type || targetSource.type;
 
-      if (locatorType === "pdf") {
+      if (locatorType === "pdf" || locatorType === "image") {
         const targetPage = citation.locator?.page || citation.page || 1;
         setInitialViewerPage(targetPage);
         const bboxes = citation.locator?.bboxes || citation.bboxes;
@@ -638,7 +694,7 @@ export function WorkspaceLayout({
           markerNum
         );
         setActiveHighlights(normalized);
-        if (normalized.length === 0) {
+        if (normalized.length === 0 && locatorType === "pdf") {
           toast.info(`Jumped to ${targetSource.title} • Page ${targetPage}`);
         }
       } else if (locatorType === "youtube" || locatorType === "audio") {
@@ -751,13 +807,157 @@ export function WorkspaceLayout({
   );
 
   // Chat streaming & actions
+  const clearPendingAttachments = useCallback(() => {
+    setPendingAttachments((prev) => {
+      for (const item of prev) {
+        URL.revokeObjectURL(item.previewUrl);
+        pendingObjectUrlsRef.current.delete(item.previewUrl);
+      }
+      return [];
+    });
+  }, []);
+
   const handleNewThread = useCallback(() => {
     if (isStreaming) return;
     setConversationId(undefined);
     setMessages([]);
     setInputValue("");
+    clearPendingAttachments();
     toast.success("Started a fresh conversation thread");
-  }, [isStreaming]);
+  }, [isStreaming, clearPendingAttachments]);
+
+  const enqueueChatImages = useCallback(
+    async (rawFiles: File[]) => {
+      if (!rawFiles.length) return;
+
+      const availableSlots = Math.max(
+        0,
+        MAX_CHAT_IMAGES_PER_MESSAGE - pendingAttachments.length
+      );
+      if (availableSlots <= 0) {
+        toast.error(`You can attach up to ${MAX_CHAT_IMAGES_PER_MESSAGE} images per message.`);
+        return;
+      }
+
+      const candidates = rawFiles.slice(0, availableSlots);
+      if (rawFiles.length > availableSlots) {
+        toast.info(`Attached first ${availableSlots} image(s) (max ${MAX_CHAT_IMAGES_PER_MESSAGE}).`);
+      }
+
+      const queued: PendingChatAttachment[] = [];
+      for (let i = 0; i < candidates.length; i++) {
+        const namedFile = ensureNamedImageFile(candidates[i], i);
+        const mimeType = normalizeChatImageMime(namedFile);
+        if (!mimeType) {
+          toast.error(`${namedFile.name}: only PNG, JPEG, WebP, or GIF images are supported.`);
+          continue;
+        }
+        if (namedFile.size > MAX_CHAT_IMAGE_BYTES) {
+          toast.error(`${namedFile.name}: exceeds 15 MB image limit.`);
+          continue;
+        }
+
+        const previewUrl = URL.createObjectURL(namedFile);
+        pendingObjectUrlsRef.current.add(previewUrl);
+        queued.push({
+          id: `att-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
+          file: namedFile,
+          mimeType,
+          previewUrl,
+          status: "uploading",
+        });
+      }
+
+      if (!queued.length) return;
+      setPendingAttachments((prev) => [...prev, ...queued]);
+
+      await Promise.all(
+        queued.map(async (item) => {
+          try {
+            const [dims, uploadMeta] = await Promise.all([
+              readImageDimensions(item.file),
+              api.getChatAttachmentUploadUrl(notebook.id, {
+                filename: item.file.name,
+                size: item.file.size,
+                mime_type: item.mimeType,
+              }),
+            ]);
+
+            await api.uploadFileToS3(
+              uploadMeta.put_url,
+              item.file,
+              uploadMeta.headers
+            );
+
+            const uploaded: ChatAttachment = {
+              id: uploadMeta.attachment_id,
+              storage_key: uploadMeta.storage_key,
+              mime_type: item.mimeType,
+              filename: item.file.name,
+              size: item.file.size,
+              width: dims?.width,
+              height: dims?.height,
+              view_url: uploadMeta.view_url,
+            };
+
+            setPendingAttachments((prev) =>
+              prev.map((att) =>
+                att.id === item.id ? { ...att, status: "ready", uploaded } : att
+              )
+            );
+          } catch (err: any) {
+            if (err instanceof UnauthorizedError) {
+              router.replace("/login");
+              return;
+            }
+            setPendingAttachments((prev) =>
+              prev.map((att) =>
+                att.id === item.id
+                  ? { ...att, status: "error", error: err?.message || "Upload failed" }
+                  : att
+              )
+            );
+            toast.error(`Failed to upload ${item.file.name}`);
+          }
+        })
+      );
+    },
+    [notebook.id, pendingAttachments.length, router]
+  );
+
+  const handleRemovePendingAttachment = useCallback((attId: string) => {
+    setPendingAttachments((prev) => {
+      const target = prev.find((a) => a.id === attId);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+        pendingObjectUrlsRef.current.delete(target.previewUrl);
+      }
+      return prev.filter((a) => a.id !== attId);
+    });
+  }, []);
+
+  const handleTextareaPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const pastedImages = extractClipboardImages(e.clipboardData);
+    if (pastedImages.length === 0) return;
+
+    // Preserve text paste if clipboard contains both text and image
+    const hasPlainText = Boolean(e.clipboardData?.getData("text/plain"));
+    if (!hasPlainText) {
+      e.preventDefault();
+    }
+    enqueueChatImages(pastedImages);
+  };
+
+  const handleComposerDrop = (e: React.DragEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setIsComposerDragging(false);
+    const droppedImages = extractClipboardImages(e.dataTransfer);
+    if (droppedImages.length > 0) {
+      enqueueChatImages(droppedImages);
+    } else if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      toast.info("Drop PNG, JPEG, WebP, or GIF images here — or drop documents into Sources.");
+    }
+  };
 
   const handleExportMarkdown = useCallback(() => {
     const md = buildConversationMarkdown(notebook.title, messages, sourceById);
@@ -786,14 +986,47 @@ export function WorkspaceLayout({
     }
   };
 
-  const sendQuestion = async (rawQuestion: string) => {
+  const sendQuestion = async (rawQuestion: string, usePendingAttachments = false) => {
     const question = rawQuestion.trim();
-    if (!question || isStreaming) return;
+    const stillUploading =
+      usePendingAttachments && pendingAttachments.some((a) => a.status === "uploading");
+    if (stillUploading) {
+      toast.info("Please wait a moment while the pasted image finishes uploading.");
+      return;
+    }
+
+    const readyItems = usePendingAttachments
+      ? pendingAttachments.filter(
+          (a): a is PendingChatAttachment & { uploaded: ChatAttachment } =>
+            a.status === "ready" && Boolean(a.uploaded)
+        )
+      : [];
+
+    if ((!question && readyItems.length === 0) || isStreaming) return;
 
     const userMsgId = `user-${Date.now()}`;
     const assistantMsgId = `assistant-${Date.now() + 1}`;
+    const sentLocalPreviewUrls = readyItems.map((i) => i.previewUrl);
+    const optimisticAttachments: ChatAttachment[] = readyItems.map((i) => ({
+      ...i.uploaded,
+      view_url: i.previewUrl,
+    }));
+    const requestAttachments: ChatAttachment[] = readyItems.map(
+      ({ uploaded: u }) => ({
+        id: u.id,
+        storage_key: u.storage_key,
+        mime_type: u.mime_type,
+        filename: u.filename,
+        size: u.size,
+        width: u.width,
+        height: u.height,
+      })
+    );
 
     setInputValue("");
+    if (usePendingAttachments) {
+      setPendingAttachments([]);
+    }
     setAutoScroll(true);
     setMessages((prev) => [
       ...prev,
@@ -801,6 +1034,7 @@ export function WorkspaceLayout({
         id: userMsgId,
         role: "user",
         content: question,
+        attachments: optimisticAttachments,
         status: "completed",
       },
       {
@@ -828,11 +1062,25 @@ export function WorkspaceLayout({
           conversation_id: conversationId,
           source_ids: activeReadyIds.length > 0 ? activeReadyIds : undefined,
           tts_provider: selectedTtsProvider,
+          attachments: requestAttachments.length > 0 ? requestAttachments : undefined,
         },
         {
           onStreamStart: (data) => {
             if (data.conversation_id) {
               setConversationId(data.conversation_id);
+            }
+            if (data.attachments && data.attachments.length > 0) {
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === userMsgId
+                    ? { ...msg, attachments: data.attachments }
+                    : msg
+                )
+              );
+              for (const url of sentLocalPreviewUrls) {
+                URL.revokeObjectURL(url);
+                pendingObjectUrlsRef.current.delete(url);
+              }
             }
           },
           onToken: (text) => {
@@ -935,7 +1183,7 @@ export function WorkspaceLayout({
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    sendQuestion(inputValue);
+    sendQuestion(inputValue, true);
   };
 
   const handleTextareaKeyDown = (
@@ -943,9 +1191,16 @@ export function WorkspaceLayout({
   ) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      sendQuestion(inputValue);
+      sendQuestion(inputValue, true);
     }
   };
+
+  const hasUploadingAttachments = pendingAttachments.some(
+    (a) => a.status === "uploading"
+  );
+  const hasReadyAttachments = pendingAttachments.some(
+    (a) => a.status === "ready"
+  );
 
   const lastMessage =
     messages.length > 0 ? messages[messages.length - 1] : null;
@@ -1122,12 +1377,50 @@ export function WorkspaceLayout({
               if (msg.role === "user") {
                 return (
                   <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[85%] rounded-2xl rounded-br-md bg-elevated border border-hairline px-4 py-3 text-sm text-ink-primary shadow-soft">
-                      <div className="flex items-center space-x-1.5 mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                    <div className="max-w-[85%] rounded-2xl rounded-br-md bg-elevated border border-hairline px-4 py-3 text-sm text-ink-primary shadow-soft space-y-2.5">
+                      <div className="flex items-center space-x-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                         <UserIcon className="w-3 h-3" />
                         <span>Research Prompt</span>
                       </div>
-                      <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                      {msg.attachments && msg.attachments.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {msg.attachments.map((att) =>
+                            att.view_url ? (
+                              <button
+                                key={att.id}
+                                type="button"
+                                onClick={() =>
+                                  setLightboxImage({
+                                    src: att.view_url!,
+                                    name: att.filename,
+                                  })
+                                }
+                                className="group relative rounded-xl overflow-hidden border border-hairline bg-canvas hover:border-accent/60 transition-colors focus:outline-none"
+                                title={`Preview ${att.filename}`}
+                              >
+                                <img
+                                  src={att.view_url}
+                                  alt={att.filename}
+                                  className="h-24 w-auto max-w-[180px] object-cover block"
+                                />
+                              </button>
+                            ) : (
+                              <span
+                                key={att.id}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-hairline text-xs text-ink-secondary"
+                              >
+                                <ImagePlus className="w-3.5 h-3.5 text-amber-500" />
+                                <span className="truncate max-w-[140px]">
+                                  {att.filename}
+                                </span>
+                              </span>
+                            )
+                          )}
+                        </div>
+                      )}
+                      {msg.content && (
+                        <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                      )}
                     </div>
                   </div>
                 );
@@ -1261,29 +1554,122 @@ export function WorkspaceLayout({
       <div className="px-4 md:px-7 pb-4 pt-2 border-t border-hairline bg-canvas/95 backdrop-blur-sm flex-shrink-0">
         <form
           onSubmit={handleFormSubmit}
-          className="max-w-3xl mx-auto rounded-2xl bg-panel border border-hairline focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/15 p-2.5 shadow-soft transition-all"
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsComposerDragging(true);
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            setIsComposerDragging(false);
+          }}
+          onDrop={handleComposerDrop}
+          className={`max-w-3xl mx-auto rounded-2xl bg-panel border p-2.5 shadow-soft transition-all ${
+            isComposerDragging
+              ? "border-accent ring-2 ring-accent/25 bg-accent-soft/20"
+              : "border-hairline focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/15"
+          }`}
         >
+          <input
+            ref={chatImageInputRef}
+            type="file"
+            accept={CHAT_IMAGE_ACCEPT}
+            multiple
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                enqueueChatImages(Array.from(e.target.files));
+                e.target.value = "";
+              }
+            }}
+            className="hidden"
+          />
+
+          {pendingAttachments.length > 0 && (
+            <div className="flex flex-wrap gap-2 px-2 pb-2 mb-1.5 border-b border-hairline/60">
+              {pendingAttachments.map((att) => (
+                <div
+                  key={att.id}
+                  className="relative group w-16 h-16 rounded-xl border border-hairline bg-canvas overflow-hidden flex-shrink-0"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightboxImage({ src: att.previewUrl, name: att.file.name })
+                    }
+                    className="w-full h-full block focus:outline-none"
+                    title={att.file.name}
+                  >
+                    <img
+                      src={att.previewUrl}
+                      alt={att.file.name}
+                      className={`w-full h-full object-cover transition-opacity ${
+                        att.status === "uploading" ? "opacity-55" : "opacity-100"
+                      }`}
+                    />
+                  </button>
+
+                  {att.status === "uploading" && (
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none">
+                      <Loader2 className="w-4 h-4 animate-spin text-white" />
+                    </div>
+                  )}
+
+                  {att.status === "error" && (
+                    <div
+                      className="absolute inset-0 flex items-center justify-center bg-rose-950/65 pointer-events-none"
+                      title={att.error || "Upload failed"}
+                    >
+                      <AlertCircle className="w-4 h-4 text-rose-300" />
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleRemovePendingAttachment(att.id)}
+                    className="absolute top-1 right-1 p-0.5 rounded-full bg-black/70 text-white hover:bg-black transition-colors"
+                    aria-label={`Remove ${att.file.name}`}
+                    title="Remove attached image"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <textarea
             ref={textareaRef}
             rows={1}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleTextareaKeyDown}
+            onPaste={handleTextareaPaste}
             placeholder={
               readySources.length > 0
-                ? "Ask anything grounded in your selected sources..."
-                : "Upload a document first, or ask a general question..."
+                ? "Ask grounded questions or paste an image (Ctrl+V)..."
+                : "Paste a screenshot (Ctrl+V) or ask a question..."
             }
             className="w-full resize-none bg-transparent px-2 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted outline-none leading-relaxed max-h-40"
           />
 
           <div className="mt-2 pt-2 border-t border-hairline/60 flex items-center justify-between gap-2 px-1">
             <div className="flex items-center space-x-2 text-[11px] text-ink-muted">
+              <button
+                type="button"
+                onClick={() => chatImageInputRef.current?.click()}
+                disabled={
+                  isStreaming || pendingAttachments.length >= MAX_CHAT_IMAGES_PER_MESSAGE
+                }
+                className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg bg-elevated hover:bg-subtle border border-hairline text-ink-secondary hover:text-ink-primary disabled:opacity-40 transition-colors"
+                title="Attach or paste images (Ctrl+V)"
+              >
+                <ImagePlus className="w-3.5 h-3.5 text-amber-500" />
+                <span className="hidden sm:inline">Image</span>
+              </button>
               <span className="px-2 py-0.5 rounded-full bg-elevated border border-hairline font-medium text-ink-secondary">
                 {selectedReadyCount} source{selectedReadyCount === 1 ? "" : "s"} scoped
               </span>
               <span className="hidden sm:inline">
-                Enter to send &middot; Shift+Enter newline
+                Ctrl+V pastes image &middot; Enter sends
               </span>
             </div>
 
@@ -1299,11 +1685,23 @@ export function WorkspaceLayout({
             ) : (
               <button
                 type="submit"
-                disabled={!inputValue.trim()}
+                disabled={
+                  hasUploadingAttachments ||
+                  (!inputValue.trim() && !hasReadyAttachments)
+                }
                 className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl bg-accent hover:opacity-90 disabled:opacity-40 text-white text-xs font-semibold transition-opacity shadow-sm"
               >
-                <Send className="w-3.5 h-3.5" />
-                <span>Ask</span>
+                {hasUploadingAttachments ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Uploading</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Ask</span>
+                  </>
+                )}
               </button>
             )}
           </div>
@@ -1548,6 +1946,33 @@ export function WorkspaceLayout({
         }}
         initialFiles={droppedFiles}
       />
+
+      {lightboxImage && (
+        <div
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 sm:p-8"
+        >
+          <div className="w-full max-w-4xl flex items-center justify-between text-white mb-3">
+            <span className="text-xs font-medium truncate pr-4">
+              {lightboxImage.name}
+            </span>
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 transition-colors"
+              aria-label="Close image preview"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <img
+            src={lightboxImage.src}
+            alt={lightboxImage.name}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[82vh] object-contain rounded-xl border border-white/15 shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

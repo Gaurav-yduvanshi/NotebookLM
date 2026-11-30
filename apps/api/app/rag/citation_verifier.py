@@ -77,9 +77,12 @@ class CitationVerificationResult:
     timestamp_end: float | None = None
     quote: str | None = None
     reason: str | None = None
+    source_type: str | None = None
 
     def locator_type(self) -> str:
-        """Infer the viewer locator family from the available child coordinates."""
+        """Infer the viewer locator family from source type and child coordinates."""
+        if self.source_type == "image":
+            return "image"
         if self.page is not None or self.bboxes:
             return "pdf"
         if self.timestamp_start is not None or self.timestamp_end is not None:
@@ -389,6 +392,7 @@ class CitationVerifier:
                         timestamp_start=best_child.timestamp_start,
                         timestamp_end=best_child.timestamp_end,
                         quote=best_child.text[:280],
+                        source_type=parent.source_type,
                     )
                 )
             else:

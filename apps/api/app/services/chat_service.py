@@ -15,7 +15,7 @@ import asyncio
 import json
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,6 +25,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.image_utils import (
+    ALLOWED_CHAT_IMAGE_MIMES,
+    ALLOWED_CHAT_PIL_FORMATS,
+    encode_image_bytes_for_vlm,
+)
 from app.core.logging import get_request_id
 from app.core.metrics import (
     observe_rag_stage,
@@ -34,12 +39,16 @@ from app.core.metrics import (
 from app.core.tracing import start_span
 from app.llm.gateway import LLMGateway
 from app.models.orm import Conversation, Message, Source
-from app.models.schemas import AudioGenerationOptions
+from app.models.schemas import (
+    AudioGenerationOptions,
+    ChatAttachmentIn,
+    ChatAttachmentUploadUrlResponse,
+)
 from app.rag.audio_command import AudioCommandParser, ParsedAudioCommand
 from app.rag.citation_verifier import CitationVerifier, SentenceBuffer
 from app.rag.embeddings import QueryEmbeddingProvider, get_embedding_provider
 from app.rag.evidence import EvidenceEvaluator
-from app.rag.parent_context import preload_parent_context
+from app.rag.parent_context import PreloadedContext, preload_parent_context
 from app.rag.prompt_builder import PromptBuilder
 from app.rag.query_cache import CachedQueryResult, RedisQueryCache, now_iso_utc
 from app.rag.query_intent import QueryIntent, classify_query_intent
@@ -48,9 +57,88 @@ from app.rag.reranker import GROUNDED_REFUSAL_MESSAGE, CrossEncoderReranker
 from app.rag.retrieval import HybridRetriever
 from app.services.artifact_service import create_notebook_artifact
 from app.services.notebook_service import get_user_notebook
+from app.services.source_service import sanitize_filename
+from app.services.storage_service import storage_service
 from app.studio.tts import validate_tts_provider_config
 
 log = structlog.get_logger(__name__)
+
+
+def hydrate_attachment_urls(
+    attachments: Sequence[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Return attachment dicts enriched with short-lived presigned view URLs."""
+    if not attachments:
+        return []
+    hydrated: list[dict[str, Any]] = []
+    for raw in attachments:
+        if not isinstance(raw, dict):
+            continue
+        item = dict(raw)
+        key = item.get("storage_key")
+        if isinstance(key, str) and key:
+            try:
+                item["view_url"] = storage_service.generate_presigned_view_url(key)
+            except Exception:
+                item["view_url"] = None
+        hydrated.append(item)
+    return hydrated
+
+
+async def create_chat_attachment_upload_url(
+    db: AsyncSession,
+    *,
+    notebook_id: uuid.UUID,
+    user_id: uuid.UUID,
+    filename: str,
+    size: int,
+    mime_type: str,
+) -> ChatAttachmentUploadUrlResponse:
+    """Validate ownership and mint a presigned S3 upload URL for a pasted chat image."""
+    notebook = await get_user_notebook(db=db, notebook_id=notebook_id, user_id=user_id)
+    if not notebook:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notebook not found",
+        )
+    normalized_mime = mime_type.strip().lower()
+    if normalized_mime not in ALLOWED_CHAT_IMAGE_MIMES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported image MIME type. Use PNG, JPEG, WebP, or GIF.",
+        )
+    if size <= 0 or size > settings.CHAT_IMAGE_MAX_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=(
+                f"Attached image exceeds maximum size of "
+                f"{settings.CHAT_IMAGE_MAX_BYTES // (1024 * 1024)} MB"
+            ),
+        )
+
+    clean_name = sanitize_filename(filename)
+    attachment_id = uuid.uuid4()
+    storage_key = f"chat-attachments/{notebook_id}/{attachment_id}/{clean_name}"
+    put_url = storage_service.generate_presigned_upload_url(
+        key=storage_key,
+        mime_type=normalized_mime,
+    )
+    view_url = storage_service.generate_presigned_view_url(key=storage_key)
+
+    log.info(
+        "chat_attachment_upload_url_generated",
+        attachment_id=str(attachment_id),
+        notebook_id=str(notebook_id),
+        user_id=str(user_id),
+        storage_key=storage_key,
+    )
+    return ChatAttachmentUploadUrlResponse(
+        attachment_id=attachment_id,
+        storage_key=storage_key,
+        put_url=put_url,
+        view_url=view_url,
+        headers={"Content-Type": normalized_mime},
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,11 +150,16 @@ class ChatSessionContext:
     question: str
     conversation_id: uuid.UUID
     source_ids: list[uuid.UUID] | None
-    history: list[dict[str, str]]
+    history: list[dict[str, Any]]
     assistant_message_id: uuid.UUID
     selected_source_strs: list[str]
     notebook_version: int = 1
     tts_provider: str | None = None
+    attachments: tuple[dict[str, Any], ...] = ()
+
+    @property
+    def has_attachments(self) -> bool:
+        return bool(self.attachments)
 
 
 class ChatService:
@@ -123,14 +216,48 @@ class ChatService:
         conversation_id: uuid.UUID | None = None,
         source_ids: list[uuid.UUID] | None = None,
         tts_provider: str | None = None,
+        attachments: Sequence[ChatAttachmentIn] | None = None,
     ) -> ChatSessionContext:
-        """Validate ownership and persist user message before starting HTTP streaming response."""
+        """Validate ownership, attachments, and persist user message before HTTP streaming."""
         # 1. Enforce tenant boundary: verify notebook ownership
         notebook = await get_user_notebook(db=db, notebook_id=notebook_id, user_id=user_id)
         if not notebook:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Notebook not found",
+            )
+
+        clean_question = (question or "").strip()
+        attachment_items = list(attachments or [])
+        if not clean_question and not attachment_items:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Provide a question or attach at least one image.",
+            )
+        if len(attachment_items) > settings.CHAT_MAX_IMAGES_PER_MESSAGE:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"At most {settings.CHAT_MAX_IMAGES_PER_MESSAGE} images per message.",
+            )
+
+        expected_prefix = f"chat-attachments/{notebook_id}/"
+        serialized_attachments: list[dict[str, Any]] = []
+        for att in attachment_items:
+            if not att.storage_key.startswith(expected_prefix) or ".." in att.storage_key:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid chat attachment storage key for this notebook",
+                )
+            serialized_attachments.append(
+                {
+                    "id": str(att.id),
+                    "storage_key": att.storage_key,
+                    "mime_type": att.mime_type,
+                    "filename": sanitize_filename(att.filename),
+                    "size": att.size,
+                    "width": att.width,
+                    "height": att.height,
+                }
             )
 
         # 2. Validate selected source IDs belong to this notebook
@@ -163,7 +290,11 @@ class ChatService:
                     detail="Conversation not found",
                 )
         else:
-            conv_title = question[:60].strip() or "New Conversation"
+            conv_title = (
+                clean_question[:60]
+                or (serialized_attachments[0]["filename"][:60] if serialized_attachments else "")
+                or "New Conversation"
+            )
             conversation = Conversation(
                 notebook_id=notebook_id,
                 title=conv_title,
@@ -173,21 +304,29 @@ class ChatService:
 
         # 4. Fetch prior message history (prior to this user turn)
         hist_stmt = (
-            select(Message.role, Message.content)
+            select(Message.role, Message.content, Message.attachments)
             .where(Message.conversation_id == conversation.id)
             .order_by(Message.created_at.asc())
         )
         hist_res = await db.execute(hist_stmt)
-        history = [{"role": str(r), "content": c} for r, c in hist_res.all()]
+        history = [
+            {
+                "role": str(r),
+                "content": c,
+                "attachments": list(atts or []),
+            }
+            for r, c, atts in hist_res.all()
+        ]
 
         # 5. Persist user message immediately
         selected_source_strs = [str(s) for s in source_ids] if source_ids is not None else []
         user_message = Message(
             conversation_id=conversation.id,
             role="user",
-            content=question,
+            content=clean_question,
             citations=[],
             selected_source_ids=selected_source_strs,
+            attachments=serialized_attachments,
             usage={},
         )
         db.add(user_message)
@@ -199,7 +338,7 @@ class ChatService:
         return ChatSessionContext(
             notebook_id=notebook_id,
             user_id=user_id,
-            question=question,
+            question=clean_question,
             conversation_id=conversation.id,
             source_ids=source_ids,
             history=history,
@@ -207,7 +346,66 @@ class ChatService:
             selected_source_strs=selected_source_strs,
             notebook_version=notebook.notebook_version,
             tts_provider=tts_provider,
+            attachments=tuple(serialized_attachments),
         )
+
+    async def _load_attachment_data_uris(
+        self,
+        attachments: tuple[dict[str, Any], ...],
+    ) -> list[str]:
+        """Download, validate, and normalize attached images from storage into data URIs."""
+        data_uris: list[str] = []
+        for att in attachments:
+            key = str(att["storage_key"])
+
+            def _fetch_sync(storage_key: str = key) -> bytes:
+                obj = storage_service.client.get_object(
+                    Bucket=settings.S3_BUCKET_UPLOADS,
+                    Key=storage_key,
+                )
+                return bytes(obj["Body"].read())
+
+            raw_bytes = await asyncio.to_thread(_fetch_sync)
+            data_uri, _, _ = encode_image_bytes_for_vlm(
+                raw_bytes,
+                allowed_formats=ALLOWED_CHAT_PIL_FORMATS,
+                max_dim=settings.CHAT_IMAGE_MAX_DIMENSION,
+            )
+            data_uris.append(data_uri)
+        return data_uris
+
+    async def _emit_stream_notice(
+        self,
+        db: AsyncSession,
+        ctx: ChatSessionContext,
+        notice_text: str,
+        overall_start: float,
+    ) -> AsyncIterator[str]:
+        """Stream a non-fatal notice, persist assistant turn, and emit done."""
+        yield f"event: token\ndata: {json.dumps({'text': notice_text})}\n\n"
+        total_ms = round((time.perf_counter() - overall_start) * 1000)
+        usage_dict = {
+            "prompt_tokens": 0,
+            "completion_tokens": len(notice_text.split()),
+            "cost_usd": 0.0,
+            "latency_ms": {"total": total_ms},
+        }
+        db.add(
+            Message(
+                id=ctx.assistant_message_id,
+                conversation_id=ctx.conversation_id,
+                role="assistant",
+                content=notice_text,
+                citations=[],
+                selected_source_ids=ctx.selected_source_strs,
+                usage=usage_dict,
+            )
+        )
+        await db.commit()
+        done_data = json.dumps(
+            {"message_id": str(ctx.assistant_message_id), "usage": usage_dict}
+        )
+        yield f"event: done\ndata: {done_data}\n\n"
 
     async def _handle_audio_command(
         self,
@@ -409,15 +607,75 @@ class ChatService:
         )
 
         # 7. Yield stream_start event immediately
-        start_payload = {
+        start_payload: dict[str, Any] = {
             "message_id": str(ctx.assistant_message_id),
             "conversation_id": str(ctx.conversation_id),
         }
+        if ctx.has_attachments:
+            start_payload["attachments"] = hydrate_attachment_urls(ctx.attachments)
         yield f"event: stream_start\ndata: {json.dumps(start_payload)}\n\n"
 
         overall_start = time.perf_counter()
 
-        # 7b. Check for explicit Chat-to-Audio generation command
+        # 7a. Load and validate any attached user images before LLM generation
+        image_data_uris: list[str] = []
+        if ctx.has_attachments:
+            if not self.llm_gateway.supports_vision:
+                async for event in self._emit_stream_notice(
+                    db,
+                    ctx,
+                    (
+                        f"Configured LLM provider `{self.llm_gateway.provider_name}` does not "
+                        "support image attachments. Switch to `nvidia`, `openai`, or an Ollama "
+                        "vision model."
+                    ),
+                    overall_start,
+                ):
+                    yield event
+                record_rag_query(intent.value, "error")
+                return
+            try:
+                image_data_uris = await self._load_attachment_data_uris(ctx.attachments)
+            except Exception as exc:
+                log.warning(
+                    "chat_attachment_load_failed",
+                    query_id=query_id,
+                    error=str(exc),
+                )
+                async for event in self._emit_stream_notice(
+                    db,
+                    ctx,
+                    f"Unable to read attached image(s): {exc}",
+                    overall_start,
+                ):
+                    yield event
+                record_rag_query(intent.value, "error")
+                return
+
+        # 7b. Image-only queries (no typed text) answer directly via multimodal VLM
+        if ctx.has_attachments and not ctx.question:
+            async for event in self._stream_llm_and_persist(
+                db,
+                ctx,
+                query_id=query_id,
+                intent=intent,
+                root_span=root_span,
+                overall_start=overall_start,
+                preloaded=PreloadedContext(
+                    parents=[],
+                    parent_to_children={},
+                    child_to_parent_index={},
+                    parent_id_to_citation_index={},
+                ),
+                image_data_uris=image_data_uris,
+                retrieval_ms=0,
+                rerank_ms=0,
+                query_hash=None,
+            ):
+                yield event
+            return
+
+        # 7c. Check for explicit Chat-to-Audio generation command
         audio_cmd = await self.audio_command_parser.detect_and_parse(
             ctx.question,
             default_provider=ctx.tts_provider,
@@ -449,24 +707,28 @@ class ChatService:
         )
 
         # 8b. Redis Query Cache lookup keyed by (notebook_id, notebook_version, query_hash)
-        query_hash = RedisQueryCache.build_query_hash(
-            rewritten_query=rewritten_query,
-            source_ids=ctx.source_ids,
-            intent=intent.value,
-            embedding_model_id=self.embedding_provider.model_id,
-            llm_provider=self.llm_gateway.provider_name,
-            llm_model=self.llm_gateway.model,
-        )
+        # Skip cache when user attached images so different screenshots never collide.
+        query_hash: str | None = None
+        cached_hit: CachedQueryResult | None = None
         t_cache_start = time.perf_counter()
-        with start_span("rag.query_cache.get", tracer_name="notebook_clone.rag") as cache_span:
-            cached_hit = await self.query_cache.get(
-                ctx.notebook_id,
-                ctx.notebook_version,
-                query_hash,
+        if not ctx.has_attachments:
+            query_hash = RedisQueryCache.build_query_hash(
+                rewritten_query=rewritten_query,
+                source_ids=ctx.source_ids,
+                intent=intent.value,
+                embedding_model_id=self.embedding_provider.model_id,
+                llm_provider=self.llm_gateway.provider_name,
+                llm_model=self.llm_gateway.model,
             )
-            if cache_span is not None:
-                cache_span.set_attribute("rag.cache_hit", cached_hit is not None)
-        observe_rag_stage("cache_lookup", time.perf_counter() - t_cache_start)
+            with start_span("rag.query_cache.get", tracer_name="notebook_clone.rag") as cache_span:
+                cached_hit = await self.query_cache.get(
+                    ctx.notebook_id,
+                    ctx.notebook_version,
+                    query_hash,
+                )
+                if cache_span is not None:
+                    cache_span.set_attribute("rag.cache_hit", cached_hit is not None)
+            observe_rag_stage("cache_lookup", time.perf_counter() - t_cache_start)
         if cached_hit is not None:
             cache_ms = round((time.perf_counter() - t_cache_start) * 1000)
             ttft_sec = time.perf_counter() - overall_start
@@ -652,8 +914,31 @@ class ChatService:
             rerank_ms=rerank_ms,
         )
 
-        # 11. Refuse only when retrieved text does not support this query intent.
+        # 11. Refuse only when retrieved text does not support this query intent
+        # and no direct user images were attached to analyze visually.
         if not evidence_decision.sufficient:
+            if ctx.has_attachments:
+                async for event in self._stream_llm_and_persist(
+                    db,
+                    ctx,
+                    query_id=query_id,
+                    intent=intent,
+                    root_span=root_span,
+                    overall_start=overall_start,
+                    preloaded=PreloadedContext(
+                        parents=[],
+                        parent_to_children={},
+                        child_to_parent_index={},
+                        parent_id_to_citation_index={},
+                    ),
+                    image_data_uris=image_data_uris,
+                    retrieval_ms=retrieval_ms,
+                    rerank_ms=rerank_ms,
+                    query_hash=None,
+                ):
+                    yield event
+                return
+
             ttft_sec = time.perf_counter() - overall_start
             ttft_ms = round(ttft_sec * 1000)
             observe_rag_stage("ttft", ttft_sec)
@@ -721,7 +1006,7 @@ class ChatService:
                 preload_span.set_attribute("rag.parent_count", len(preloaded.parents))
         observe_rag_stage("parent_preload", time.perf_counter() - t_preload_start)
 
-        if not preloaded.parents:
+        if not preloaded.parents and not ctx.has_attachments:
             ttft_sec = time.perf_counter() - overall_start
             ttft_ms = round(ttft_sec * 1000)
             observe_rag_stage("ttft", ttft_sec)
@@ -773,12 +1058,44 @@ class ChatService:
             yield f"event: done\ndata: {json.dumps(done_payload)}\n\n"
             return
 
-        # 13. Build injection-resistant XML prompt
+        async for event in self._stream_llm_and_persist(
+            db,
+            ctx,
+            query_id=query_id,
+            intent=intent,
+            root_span=root_span,
+            overall_start=overall_start,
+            preloaded=preloaded,
+            image_data_uris=image_data_uris,
+            retrieval_ms=retrieval_ms,
+            rerank_ms=rerank_ms,
+            query_hash=query_hash,
+        ):
+            yield event
+
+    async def _stream_llm_and_persist(
+        self,
+        db: AsyncSession,
+        ctx: ChatSessionContext,
+        *,
+        query_id: str,
+        intent: QueryIntent,
+        root_span: Any,
+        overall_start: float,
+        preloaded: PreloadedContext,
+        image_data_uris: list[str],
+        retrieval_ms: int,
+        rerank_ms: int,
+        query_hash: str | None,
+    ) -> AsyncIterator[str]:
+        """Build XML/multimodal prompt, stream LLM tokens, verify citations, and persist."""
+        # 13. Build injection-resistant XML / multimodal prompt
         with start_span("rag.prompt_build", tracer_name="notebook_clone.rag") as prompt_span:
             built_prompt = self.prompt_builder.build_prompt(
                 ctx.question,
                 parents=preloaded.parents,
                 history=ctx.history[-6:],
+                image_data_uris=image_data_uris or None,
             )
             source_context_tokens = sum(parent.token_count for parent in preloaded.parents)
             prompt_tokens = self.llm_gateway.count_prompt_tokens(built_prompt.messages)
@@ -790,6 +1107,7 @@ class ChatService:
             expanded_parent_chunks=len(preloaded.parents),
             source_context_tokens=source_context_tokens,
             prompt_tokens=prompt_tokens,
+            attached_images=len(image_data_uris),
         )
 
         # 14. Stream tokens from LLM Gateway & verify sentence-level citations
@@ -799,6 +1117,7 @@ class ChatService:
         sentence_buffer = SentenceBuffer()
         persisted_citations: list[dict[str, Any]] = []
         sse_citations: list[dict[str, Any]] = []
+        verify_citations = bool(preloaded.parents)
 
         try:
             log.info("llm_generation_started", query_id=query_id, llm_invoked=True)
@@ -814,9 +1133,32 @@ class ChatService:
                     first_token = False
                 yield f"event: token\ndata: {json.dumps({'text': token})}\n\n"
 
-                # Sub-align citations for completed sentences
-                completed_sentences = sentence_buffer.append(token)
-                for sentence in completed_sentences:
+                if verify_citations:
+                    completed_sentences = sentence_buffer.append(token)
+                    for sentence in completed_sentences:
+                        t_cit_start = time.perf_counter()
+                        try:
+                            verify_results = self.citation_verifier.verify_sentence(
+                                sentence,
+                                preloaded,
+                            )
+                        except Exception as exc:
+                            log.exception(
+                                "citation_verification_failed",
+                                query_id=query_id,
+                                error_type=type(exc).__name__,
+                            )
+                            continue
+                        observe_rag_stage("citation_verify", time.perf_counter() - t_cit_start)
+                        for res in verify_results:
+                            sse_payload = res.to_sse_payload()
+                            yield f"event: citation_verify\ndata: {json.dumps(sse_payload)}\n\n"
+                            sse_citations.append(sse_payload)
+                            persisted_citations.append(res.to_db_dict())
+
+            if verify_citations:
+                trailing_sentences = sentence_buffer.flush()
+                for sentence in trailing_sentences:
                     t_cit_start = time.perf_counter()
                     try:
                         verify_results = self.citation_verifier.verify_sentence(
@@ -836,29 +1178,6 @@ class ChatService:
                         yield f"event: citation_verify\ndata: {json.dumps(sse_payload)}\n\n"
                         sse_citations.append(sse_payload)
                         persisted_citations.append(res.to_db_dict())
-
-            # Flush any remaining sentence text at stream termination
-            trailing_sentences = sentence_buffer.flush()
-            for sentence in trailing_sentences:
-                t_cit_start = time.perf_counter()
-                try:
-                    verify_results = self.citation_verifier.verify_sentence(
-                        sentence,
-                        preloaded,
-                    )
-                except Exception as exc:
-                    log.exception(
-                        "citation_verification_failed",
-                        query_id=query_id,
-                        error_type=type(exc).__name__,
-                    )
-                    continue
-                observe_rag_stage("citation_verify", time.perf_counter() - t_cit_start)
-                for res in verify_results:
-                    sse_payload = res.to_sse_payload()
-                    yield f"event: citation_verify\ndata: {json.dumps(sse_payload)}\n\n"
-                    sse_citations.append(sse_payload)
-                    persisted_citations.append(res.to_db_dict())
         except Exception as exc:
             log.exception(
                 "llm_stream_error",
@@ -975,21 +1294,22 @@ class ChatService:
         if conv_obj:
             conv_obj.updated_at = func.now()
         await db.commit()
-        await self.query_cache.set(
-            ctx.notebook_id,
-            ctx.notebook_version,
-            query_hash,
-            CachedQueryResult(
-                answer_text=streamer.accumulated_text,
-                sse_citations=sse_citations,
-                db_citations=persisted_citations,
-                prompt_tokens=llm_usage.input_tokens,
-                completion_tokens=llm_usage.output_tokens,
-                original_cost_usd=round(llm_usage.cost_usd, 6),
-                status="answered",
-                cached_at=now_iso_utc(),
-            ),
-        )
+        if query_hash is not None:
+            await self.query_cache.set(
+                ctx.notebook_id,
+                ctx.notebook_version,
+                query_hash,
+                CachedQueryResult(
+                    answer_text=streamer.accumulated_text,
+                    sse_citations=sse_citations,
+                    db_citations=persisted_citations,
+                    prompt_tokens=llm_usage.input_tokens,
+                    completion_tokens=llm_usage.output_tokens,
+                    original_cost_usd=round(llm_usage.cost_usd, 6),
+                    status="answered",
+                    cached_at=now_iso_utc(),
+                ),
+            )
         log.info(
             "rag_query_completed",
             query_id=query_id,
