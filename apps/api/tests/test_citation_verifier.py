@@ -257,3 +257,18 @@ def test_normalized_bboxes_supports_chunker_rect_format_and_filters_page() -> No
     sse = res.to_sse_payload()
     assert sse["bboxes"] == [[0.04, 0.12, 0.96, 0.45]]
     assert sse["locator"]["bboxes"] == [[0.04, 0.12, 0.96, 0.45]]
+
+
+def test_citation_locator_emits_image_type_when_source_is_image() -> None:
+    res = CitationVerificationResult(
+        marker=1,
+        verified=True,
+        confidence=0.95,
+        page=1,
+        bboxes=[{"page": 1, "rect": [0.05, 0.1, 0.9, 0.5]}],
+        source_type="image",
+    )
+    assert res.locator_type() == "image"
+    assert res.locator_payload()["type"] == "image"
+    assert res.to_sse_payload()["locator"]["type"] == "image"
+

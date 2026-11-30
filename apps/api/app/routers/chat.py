@@ -16,8 +16,19 @@ from app.core.deps import get_current_user
 from app.core.rate_limit import rate_limit_user
 from app.db.session import get_db
 from app.models.orm import User
-from app.models.schemas import ChatRequest, MessageOut
-from app.services.chat_service import ChatService, list_conversation_messages
+from app.models.schemas import (
+    ChatAttachmentOut,
+    ChatAttachmentUploadUrlRequest,
+    ChatAttachmentUploadUrlResponse,
+    ChatRequest,
+    MessageOut,
+)
+from app.services.chat_service import (
+    ChatService,
+    create_chat_attachment_upload_url,
+    hydrate_attachment_urls,
+    list_conversation_messages,
+)
 
 log = structlog.get_logger(__name__)
 router = APIRouter()
@@ -25,6 +36,28 @@ router = APIRouter()
 
 def get_chat_service() -> ChatService:
     return ChatService()
+
+
+@router.post(
+    "/{id}/chat/attachments/upload-url",
+    response_model=ChatAttachmentUploadUrlResponse,
+    summary="Generate a presigned S3 upload URL for a pasted/attached chat image",
+)
+async def create_chat_attachment_upload(
+    id: uuid.UUID,
+    body: ChatAttachmentUploadUrlRequest,
+    current_user: User = Depends(get_current_user),
+    _: None = Depends(rate_limit_user("upload")),
+    db: AsyncSession = Depends(get_db),
+) -> ChatAttachmentUploadUrlResponse:
+    return await create_chat_attachment_upload_url(
+        db=db,
+        notebook_id=id,
+        user_id=current_user.id,
+        filename=body.filename,
+        size=body.size,
+        mime_type=body.mime_type,
+    )
 
 
 @router.post(
@@ -51,6 +84,7 @@ async def chat_endpoint(
         conversation_id=body.conversation_id,
         source_ids=body.source_ids,
         tts_provider=body.tts_provider,
+        attachments=body.attachments,
     )
     return StreamingResponse(
         service.stream_chat_events(db, ctx),
@@ -81,4 +115,14 @@ async def get_messages(
         user_id=current_user.id,
         conversation_id=conversation_id,
     )
-    return [MessageOut.model_validate(m) for m in messages]
+    out: list[MessageOut] = []
+    for msg in messages:
+        validated = MessageOut.model_validate(msg)
+        if msg.attachments:
+            hydrated = [
+                ChatAttachmentOut.model_validate(item)
+                for item in hydrate_attachment_urls(msg.attachments)
+            ]
+            validated = validated.model_copy(update={"attachments": hydrated})
+        out.append(validated)
+    return out
