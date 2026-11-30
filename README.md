@@ -43,8 +43,8 @@
 NotebookLM Clone pairs a three-pane research workspace with verifiable document grounding: upload multi-format sources on the left, ask grounded questions with verified citation pills in the center, and inspect cited evidence or synthesize audio briefings and study guides on the right.
 
 <div align="center">
-  <img src="./docs/assets/workspace-overview.png" alt="NotebookLM Clone Three-Pane Research Workspace" width="100%" />
-  <p><em>Three-pane workspace showing active multi-format sources (PDF and PPTX), grounded Q&amp;A with clickable citation pills, and AI Studio generators alongside pre-generated artifacts.</em></p>
+  <img src="./docs/assets/workspace-overview.png" alt="NotebookLM Clone Editorial Three-Pane Research Workspace" width="100%" />
+  <p><em>Editorial Light three-pane workbench showing active multi-format sources (PDF, PPTX, and standalone PNG diagrams), grounded Q&amp;A with citation badges and a <code>Ctrl+V</code> image prompt bar, <code>⌘ Quick Jump</code> command palette, and Studio Lab artifact generators.</em></p>
 </div>
 
 What makes this workspace different:
@@ -149,7 +149,12 @@ flowchart LR
 
 <div align="center">
   <img src="./docs/assets/citation-highlighting.png" alt="Interactive PDF Citation Bounding-Box Highlighting" width="100%" />
-  <p><em>Clicking citation badge <code>[1]</code> in the chat response opens the Source Viewer on the exact PDF page with normalized bounding-box highlight overlays.</em></p>
+  <p><em>Clicking verified citation badge <code>[4]</code> jumps the Source Viewer straight to Page 1 of the PDF with normalized bounding-box overlays and the verified source evidence quote card.</em></p>
+</div>
+
+<div align="center">
+  <img src="./docs/assets/multimodal-image-viewer.png" alt="Multimodal Chat Image Paste and Interactive ImageViewer" width="100%" />
+  <p><em>Multimodal chat query with a directly pasted telemetry schematic paired against indexed notebook sources, alongside the interactive <code>ImageViewer</code> (zoom/rotate controls and extracted OCR text tab).</em></p>
 </div>
 
 ### How the Ingestion & Grounding Pipelines Work
@@ -211,12 +216,12 @@ NotebookLM Clone synthesizes structured study documents and synchronized two-hos
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="./docs/assets/podcast-studio.png" alt="Podcast Studio Synchronized Player" width="100%" />
-      <p><strong>Podcast Studio</strong>: Live <code>kokoro</code> CPU synthesis mastered to <code>-16 LUFS</code>, calibrated at <code>114 WPM</code>, honoring custom <code>&lt;user_command_rules&gt;</code> with synchronized active speaker turn cards.</p>
+      <img src="./docs/assets/podcast-studio.png" alt="Podcast Studio Synchronized Player and Persistent MiniAudioBar" width="100%" />
+      <p><strong>Podcast Studio &amp; Mini-Bar</strong>: Live <code>kokoro</code> CPU synthesis mastered to <code>-16 LUFS</code>, calibrated at <code>100 WPM</code>, honoring custom <code>&lt;user_command_rules&gt;</code> with synchronized dialogue turns and a persistent footer <code>MiniAudioBar</code>.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="./docs/assets/studio-artifacts.png" alt="Studio Map-Reduce Study Guide Artifact" width="100%" />
-      <p><strong>Cached Map-Reduce Studio</strong>: Cross-document <em>Study Guide</em> featuring tabbed Glossary, Core Concepts, Practice Quiz, and Essay Prompts with source attribution badges.</p>
+      <img src="./docs/assets/studio-artifacts.png" alt="Studio Map-Reduce Study Guide Interactive Practice Quiz" width="100%" />
+      <p><strong>Cached Map-Reduce Studio (Dark Theme)</strong>: Cross-document <em>Study Guide</em> featuring Core Concepts, 3D Flip Flashcards, live-graded Practice Quiz with answer rationales, Glossary, and Essay Prompts.</p>
     </td>
   </tr>
 </table>
