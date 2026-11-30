@@ -440,6 +440,10 @@ class Message(Base):
     selected_source_ids: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, server_default="[]"
     )
+    # [{id, storage_key, mime_type, filename, size, width, height}]
+    attachments: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
     # {"prompt_tokens": N, "completion_tokens": M, "cost_usd": 0.001, "latency_ms": {...}}
     usage: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default="{}"
