@@ -94,7 +94,11 @@ export const CitationBadge: React.FC<CitationBadgeProps> = ({
               </span>
             </span>
             <div className="flex items-center gap-1.5 font-mono text-[10px] text-ink-muted">
-              {pageNum ? <span>Page {pageNum}</span> : null}
+              {cite.locator?.type === "image" ? (
+                <span>Image</span>
+              ) : pageNum ? (
+                <span>Page {pageNum}</span>
+              ) : null}
               {confidencePct ? (
                 <span className="px-1.5 py-0.5 rounded bg-elevated border border-hairline text-ink-secondary">
                   {confidencePct}

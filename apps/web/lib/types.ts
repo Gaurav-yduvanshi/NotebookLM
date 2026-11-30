@@ -99,12 +99,44 @@ export interface DeleteResponse {
 
 export type MessageStatus = "pending" | "streaming" | "completed" | "error";
 
+export type ChatImageMimeType =
+  | "image/png"
+  | "image/jpeg"
+  | "image/webp"
+  | "image/gif";
+
+export interface ChatAttachmentUploadUrlRequest {
+  filename: string;
+  size: number;
+  mime_type: ChatImageMimeType;
+}
+
+export interface ChatAttachmentUploadUrlResponse {
+  attachment_id: string;
+  storage_key: string;
+  put_url: string;
+  view_url: string;
+  headers: Record<string, string>;
+}
+
+export interface ChatAttachment {
+  id: string;
+  storage_key: string;
+  mime_type: ChatImageMimeType;
+  filename: string;
+  size?: number;
+  width?: number;
+  height?: number;
+  view_url?: string | null;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   created_at?: string;
   citations?: Citation[];
+  attachments?: ChatAttachment[];
   status?: MessageStatus;
   artifact_id?: string;
   artifact_kind?: ArtifactKind;

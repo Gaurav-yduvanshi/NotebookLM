@@ -201,7 +201,9 @@ export function SourceList({
         <div className="absolute inset-0 z-20 rounded-xl border-2 border-dashed border-accent bg-accent-soft/90 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center pointer-events-none">
           <UploadCloud className="w-8 h-8 text-accent mb-2" />
           <p className="text-xs font-semibold text-ink-primary">Drop files to add sources</p>
-          <p className="text-[11px] text-ink-secondary mt-0.5">PDF, DOCX, PPTX, Audio, Markdown</p>
+          <p className="text-[11px] text-ink-secondary mt-0.5">
+            PDF, DOCX, PPTX, Images, Audio, Markdown
+          </p>
         </div>
       )}
 
@@ -311,6 +313,13 @@ export function SourceList({
                           {source.meta?.size ? (
                             <span className="text-[10px] text-ink-muted font-mono">
                               &bull; {Math.max(1, Math.round(source.meta.size / 1024))} KB
+                            </span>
+                          ) : null}
+                          {source.type === "image" &&
+                          source.meta?.width &&
+                          source.meta?.height ? (
+                            <span className="text-[10px] text-ink-muted font-mono">
+                              &bull; {source.meta.width}&times;{source.meta.height}
                             </span>
                           ) : null}
                         </div>
