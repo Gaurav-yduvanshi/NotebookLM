@@ -48,9 +48,9 @@ NotebookLM Clone pairs a three-pane research workspace with verifiable document 
 </div>
 
 What makes this workspace different:
-- **Zero black-box citations**: Every inline `[n]` badge is checked at the sentence level and resolves directly to a PDF bounding box, clean text character span, or media timestamp.
-- **Multilingual hybrid retrieval**: Combines dense `BAAI/bge-m3` embeddings (`pgvector` HNSW) with ParadeDB BM25 (`icu` tokenizer), Reciprocal Rank Fusion, and cross-encoder reranking.
-- **Broadcast-mastered audio briefings**: Two-host scripts synthesized concurrently via Kokoro ONNX, Edge TTS, OpenAI, or NVIDIA voices, normalized to EBU R128 `-16 LUFS`, and paired with a 60fps synced transcript player.
+- **Zero black-box citations**: Every inline `[n]` badge is checked at the sentence level and resolves directly to a PDF bounding box, standalone image region, clean text character span, or media timestamp.
+- **Multimodal vision + hybrid retrieval**: Supports standalone image sources (PNG, JPEG, WebP, GIF, BMP, TIFF) and direct clipboard `Ctrl+V` image pasting in chat queries alongside dense `BAAI/bge-m3` embeddings (`pgvector` HNSW), ParadeDB BM25 (`icu` tokenizer), RRF, and cross-encoder reranking.
+- **Broadcast-mastered audio briefings**: Two-host scripts synthesized concurrently via Kokoro ONNX, Edge TTS, OpenAI, or NVIDIA voices, normalized to EBU R128 `-16 LUFS`, and paired with a persistent mini-bar and 60fps synced transcript player.
 
 ---
 
@@ -66,12 +66,12 @@ flowchart TB
     subgraph DataLayer["State & Storage"]
         DB["ParadeDB PostgreSQL 16\n(pgvector HNSW + pg_search BM25)"]
         Redis["Redis 7\n(Broker, Cache, Rate Limits)"]
-        MinIO["MinIO / S3\n(Sources & Audio MP3)"]
+        MinIO["MinIO / S3\n(Sources, Chat Images & Audio)"]
     end
 
     subgraph AsyncWorkers["Celery Distributed Workers"]
         WorkerIO["worker-io\n(Parsing, URL/YT, Finalize)"]
-        WorkerML["worker-ml (CPU / GPU)\n(PaddleOCR, Whisper, BGE-M3, Kokoro/FFmpeg)"]
+        WorkerML["worker-ml (CPU / GPU)\n(VLM/PaddleOCR, Whisper, BGE-M3, Kokoro/FFmpeg)"]
     end
 
     subgraph ModelServices["Inference & Audio"]
@@ -111,17 +111,17 @@ flowchart TB
 
 | Component | Technology | Purpose |
 |---|---|---|
-| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS, `react-pdf`, `streamdown` | 3-pane workspace, streaming Markdown/LaTeX/CJK chat, bbox PDF viewer, 60fps synced podcast player |
-| Backend | FastAPI, Python 3.12, Uvicorn, Pydantic v2, SQLAlchemy 2 (`asyncpg`), Alembic | Async REST/SSE API, dependency-injected security, schema validation, database migrations |
-| Database | PostgreSQL 16 via `paradedb/paradedb` | Relational multi-tenant state (`users`, `notebooks`, `sources`, chunks, artifacts, telemetry) |
+| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS, `react-resizable-panels`, `cmdk`, `next-themes`, `react-pdf`, `streamdown` | Editorial Light/Dark 3-pane workbench, `Cmd/Ctrl+K` palette, `Ctrl+V` image paste in chat, PDF/Image bbox viewers, interactive Quiz & 3D Flashcards, persistent audio player |
+| Backend | FastAPI, Python 3.12, Uvicorn, Pydantic v2, SQLAlchemy 2 (`asyncpg`), Alembic, `Pillow` | Async REST/SSE API, multimodal chat attachments, raster image validation, dependency-injected security, database migrations |
+| Database | PostgreSQL 16 via `paradedb/paradedb` | Relational multi-tenant state (`users`, `notebooks`, `sources`, chunks, `messages.attachments`, artifacts, telemetry) |
 | Vector Search | `pgvector` (`VECTOR(1024)`, HNSW cosine index) | Semantic similarity search over `BAAI/bge-m3` chunk embeddings |
 | Full-Text Search | ParadeDB `pg_search` (BM25 with `icu` tokenizer) | Multilingual exact-keyword, entity, and numeric matching |
 | Task Queue | Celery 5.4 + Redis 7 | Distributed chord workflows across `ingest_io`, `ingest_ocr_gpu`, `studio_tts`, and `studio_tts_gpu` |
-| Object Storage | MinIO (S3-compatible via `boto3`) | Presigned uploads/downloads for raw source documents and mastered podcast MP3 files |
+| Object Storage | MinIO (S3-compatible via `boto3`) | Presigned uploads/downloads for raw source documents, pasted chat images, and mastered podcast MP3 files |
 | Embeddings | `BAAI/bge-m3` (`sentence-transformers`) | Contextualized dense vector generation (`1024`-d) for ingestion and query retrieval |
 | Reranking | Cross-Encoder (`mmarco-mMiniLMv2-L12-H384-v1` CPU / `bge-reranker-v2-m3` GPU) | High-precision pairwise candidate rescoring and evidence threshold gating |
-| LLM Integration | Custom `LLMGateway` (NVIDIA NIM, OpenAI, Cohere, Ollama) | Streaming chat, query rewriting, Map-Reduce Studio artifacts, and podcast scripting |
-| OCR | `PaddleOCR` + `pytesseract` fallback (`eng+hin`) | Scanned/low-text PDF page recognition dispatched during chord ingestion |
+| LLM Integration | Custom `LLMGateway` (NVIDIA NIM, OpenAI, Cohere, Ollama) | Multimodal vision + streaming chat, query rewriting, Map-Reduce Studio artifacts, and podcast scripting |
+| OCR & Vision Ingestion | VLM (`OCR_VLM_ENABLED`) + `PaddleOCR` + `pytesseract` fallback | Visual summary + verbatim Markdown OCR for low-text PDFs and standalone image uploads |
 | Speech Transcription | `faster-whisper` + `youtube-transcript-api` + `trafilatura` | Audio/video transcription, YouTube caption extraction, and clean web article extraction |
 | TTS & Mastering | `kokoro-onnx`, `edge-tts`, OpenAI/NVIDIA TTS, `FFmpeg` | Multi-voice synthesis normalized to two-pass EBU R128 (`-16 LUFS`, 192 kbps MP3) |
 | Monitoring | `prometheus-client`, OpenTelemetry, `structlog`, Jaeger | `/metrics` counters/histograms, distributed API/worker trace spans, structured JSON logs |
@@ -161,9 +161,9 @@ Detailed architecture notes and invariants live in [docs/architecture.md](./docs
 
 Why a two-stage chord? Separating lightweight I/O parsing from heavy compute avoids blocking API threads and lets queues scale independently:
 
-1. Clients upload directly to MinIO using a presigned PUT URL (`POST /notebooks/{id}/sources/upload-url`) and confirm via `POST /sources/{id}/confirm`.
-2. `worker-io` (`ingest_io`) extracts structured blocks using registered parsers (`.pdf`, `.docx`/`.doc`, `.pptx`/`.ppt` with slide notes, web URLs/HTML via Trafilatura, YouTube transcripts, and audio/video via Faster-Whisper, plus plain-text fallback handling).
-3. PDF pages with `< 50` extracted characters dispatch `ocr_page_batch` tasks to `worker-ml` (`ingest_ocr_gpu` running `PaddleOCR` with `pytesseract` `eng+hin` fallback).
+1. Clients upload directly to MinIO using a presigned PUT URL (`POST /notebooks/{id}/sources/upload-url`) and confirm via `POST /sources/{id}/confirm` (or trigger re-indexing later via `POST /sources/{id}/reingest`).
+2. `worker-io` (`ingest_io`) extracts structured blocks using registered parsers (`.pdf`, `.docx`/`.doc`, `.pptx`/`.ppt` with slide notes, standalone raster images via `ImageParser` with EXIF orientation normalization, web URLs/HTML via Trafilatura, YouTube transcripts, and audio/video via Faster-Whisper, plus plain-text fallback handling).
+3. Low-text PDF pages (`< 50` characters) and standalone image sources dispatch `ocr_page_batch` tasks to `worker-ml` (`ingest_ocr_gpu`), running VLM Visual/Markdown OCR (`OCR_VLM_ENABLED=true`) with `PaddleOCR` → `pytesseract` (`eng`) fallback.
 4. Child chunks fan out to batched `embed_batch` jobs computing `1024`-d `BAAI/bge-m3` vectors, then `finalize_source_ingestion` persists the ~400-token `map_summary` and increments `notebooks.notebook_version`.
 
 </details>
@@ -196,8 +196,9 @@ Why combine dense vectors and BM25? `BAAI/bge-m3` bridges cross-lingual semantic
 Why verify citations during streaming? Unchecked inline `[n]` numbers frequently point to irrelevant passages:
 
 - `SentenceBuffer` buffers streamed LLM tokens across English and Devanagari (`।`) sentence boundaries.
-- `CitationVerifier` validates cited spans against retrieved chunk texts and parent contexts, emitting structured SSE citation events (`source_id`, `page`, `bboxes`, `char_start`/`char_end`, `timestamp_start`/`timestamp_end`, `quote`).
-- Clicking a `CitationBadge` jumps `PdfCanvas`, `TextViewer`, or `MediaViewer` straight to the source locator.
+- `CitationVerifier` validates cited spans against retrieved chunk texts and parent contexts, emitting structured SSE citation events (`source_id`, `page`, `bboxes`, `char_start`/`char_end`, `timestamp_start`/`timestamp_end`, `locator.type` including `"image"`, `quote`).
+- Clicking a `CitationBadge` jumps `PdfCanvas`, `ImageViewer`, `TextViewer`, or `MediaViewer` straight to the source locator.
+- Pasting/attaching images directly in the chat query textarea uploads raster payloads cleanly via `POST /notebooks/{id}/chat/attachments/upload-url`, stores durable keys in `messages.attachments`, bypasses text-retrieval refusals for pure visual queries, and combines `<source_context>` citations when notebook sources match.
 
 </details>
 
@@ -285,12 +286,12 @@ Verified across a **6-document, 120-QA multilingual benchmark** (`95` answerable
 
 Generic LLM chat apps make it difficult to audit answers or trust citations across complex files. **NotebookLM Clone** is designed for engineers, researchers, and self-hosters who need source-grounded answers, tenant boundaries, and reproducible evaluation gates across 8 capability areas:
 
-1. **Document Intelligence**: Two-stage Celery chord parsing for PDF (`PyMuPDF` + `pdfplumber`), DOCX, PPTX (with speaker notes), web URLs/HTML (`Trafilatura`), YouTube transcripts, audio/video (`Faster-Whisper`), low-density PDF OCR (`PaddleOCR` + `Tesseract`), and live SSE status streaming.
-2. **Hybrid RAG Engine**: Parent-child chunking, `BAAI/bge-m3` `1024`-d HNSW vector search, ParadeDB BM25 (`icu` tokenizer), RRF fusion, cross-encoder reranking, and `O(1)` version-scoped Redis query caching.
+1. **Document & Image Intelligence**: Two-stage Celery chord parsing for PDF (`PyMuPDF` + `pdfplumber`), DOCX, PPTX (with speaker notes), standalone images (`ImageParser` for PNG/JPEG/WebP/GIF/BMP/TIFF), web URLs/HTML (`Trafilatura`), YouTube transcripts, audio/video (`Faster-Whisper`), VLM-first OCR with `PaddleOCR`/`Tesseract` fallback, re-ingestion (`POST /sources/{id}/reingest`), and live SSE status streaming.
+2. **Hybrid RAG & Multimodal Vision Engine**: Parent-child chunking, `BAAI/bge-m3` `1024`-d HNSW vector search, ParadeDB BM25 (`icu` tokenizer), RRF fusion, cross-encoder reranking, `O(1)` version-scoped Redis query caching, and direct `Ctrl+V` query image pasting for NVIDIA/OpenAI/Ollama vision models.
 3. **Citation Verification**: Streaming EN/HI sentence buffering and empirical evidence verification producing grounded refusals when support is absent.
-4. **Multi-Format Document Viewer**: Interactive split-pane `PdfCanvas` bounding-box overlays, `TextViewer` character-span highlights, `MediaViewer` timestamp seeking, and `Streamdown` Markdown/LaTeX/CJK rendering.
-5. **AI Studio**: Persistent per-source `MapSummary` precomputation feeding cross-document Summary, FAQ, Study Guide, and Timeline reducers with deterministic fallbacks.
-6. **Podcast Studio**: Two-host scripts calibrated at ~140 WPM, Chat-to-Audio natural-language steering, concurrent `Semaphore(5)` TTS synthesis, `-16 LUFS` FFmpeg mastering, and 60fps synced playback.
+4. **Editorial Research Studio UI & Viewers**: Light/Dark themes, resizable 3-pane workspace, `Cmd/Ctrl+K` command palette, `PdfCanvas` and `ImageViewer` (zoom, rotate, bbox overlays, OCR text tab), `TextViewer` character-span highlights, `MediaViewer` timestamp seeking, lightbox previews, and `Streamdown` Markdown/LaTeX/CJK rendering.
+5. **AI Studio**: Persistent per-source `MapSummary` precomputation feeding cross-document Summary, FAQ, Study Guide (interactive graded Quiz & 3D Flashcards), and Timeline reducers with deterministic fallbacks.
+6. **Podcast Studio**: Two-host scripts calibrated at ~140 WPM, Chat-to-Audio natural-language steering, concurrent `Semaphore(5)` TTS synthesis, `-16 LUFS` FFmpeg mastering, persistent bottom `MiniAudioBar`, and 60fps synced playback.
 7. **Security and Reliability**: Argon2id hashing, HS256 JWT, tenant isolation, atomic Redis Lua token-bucket rate limiting, DNS-pinned SSRF transport, XML/template prompt quarantine, and presigned MinIO URLs.
 8. **Monitoring and Evaluation**: Per-notebook token/cost/TTFT usage ledger, Prometheus `/metrics`, OpenTelemetry tracing (`Jaeger`), Alertmanager rules (`infra/prometheus/alerts.yml`), and automated offline/live test harnesses.
 
@@ -333,9 +334,10 @@ make up-gpu
 
 ### Verify Installation
 
-Wait briefly for `RAG_WARMUP_ON_STARTUP=true` to preload embedding and reranker weights, then verify health endpoints:
+Wait briefly for `RAG_WARMUP_ON_STARTUP=true` to preload embedding and reranker weights, apply any pending Alembic schema migrations (required when upgrading existing Postgres volumes), and verify health endpoints:
 
 ```bash
+docker exec notebook-api alembic upgrade head
 curl -sf http://localhost:8000/health
 curl -sf http://localhost:8000/health/ready
 ```
@@ -361,6 +363,7 @@ Core variables defined in `.env.example` (full breakdown including rate-limit qu
 | **Security & Auth** | `JWT_SECRET_KEY`, `RATE_LIMIT_ENABLED`, `RATE_LIMIT_TRUST_PROXY_HEADERS`, `METRICS_AUTH_TOKEN` | Change secret; `true`, `false`, empty |
 | **LLM Provider** | `LLM_PROVIDER`, `LLM_MODEL`, `NVIDIA_API_KEY`, `NVIDIA_CHAT_ENABLE_THINKING`, `OPENAI_API_KEY`, `COHERE_API_KEY`, `OLLAMA_BASE_URL` | `nvidia`, `nvidia/nemotron-3.5-super-vl-120b-a12b`, `false` |
 | **Embeddings & Reranking** | `EMBEDDING_MODEL_ID`, `RERANKER_MODEL_ID`, `RERANKER_DEVICE`, `RAG_WARMUP_ON_STARTUP`, `API_WORKERS` | `BAAI/bge-m3`, `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`, `cpu`, `true`, `1` |
+| **OCR, Vision & Chat Images** | `OCR_VLM_ENABLED`, `OCR_VLM_MODEL`, `CHAT_MAX_IMAGES_PER_MESSAGE`, `CHAT_IMAGE_MAX_BYTES`, `CHAT_IMAGE_MAX_DIMENSION` | `true`, empty (inherits `LLM_MODEL`), `4`, `15 MiB`, `2048` |
 | **GPU & Ingestion** | `CUDA_VISIBLE_DEVICES`, `YOUTUBE_PROXY` (optional) | `0`, commented out |
 | **Observability** | `PROMETHEUS_ENABLED`, `OTEL_ENABLED`, `OTEL_EXPORTER_TYPE`, `OTEL_EXPORTER_OTLP_ENDPOINT` | `true`, `true`, `none` (`otlp` in observability profile), `http://jaeger:4318/v1/traces` |
 
@@ -371,10 +374,10 @@ Core variables defined in `.env.example` (full breakdown including rate-limit qu
 ```text
 notebook-clone/
 ├── apps/
-│   ├── api/                 # FastAPI backend, Alembic migrations, RAG/LLM/Studio services (222 tests)
-│   └── web/                 # Next.js 15 frontend, workspace panes, PDF/text/media viewers (14 tests)
-├── worker/                  # Celery app, format parsers, PaddleOCR/Tesseract, chunker, embedder (119 tests)
-├── eval/                    # 120-QA EN/HI/Mixed dataset, run_eval, red_team, smoke_test, latency_bench
+│   ├── api/                 # FastAPI backend, Alembic migrations, RAG/LLM/Studio services (231 tests)
+│   └── web/                 # Next.js 15 frontend, editorial workbench, PDF/Image/text/media viewers (18 tests)
+├── worker/                  # Celery app, format & image parsers, VLM/Paddle/Tesseract OCR, chunker, embedder (132 tests)
+├── eval/                    # 120-QA EN/HI/Mixed dataset, run_eval, red_team, smoke_test, latency_bench (33 tests)
 ├── infra/                   # Dockerfiles (api, web, worker-io, worker-ml, cpu), Prometheus configs & alerts
 ├── docs/                    # Architecture, configuration, API, evaluation, security, testing, assets/, runbooks/
 ├── scripts/                 # Operational scripts: backup_db.sh, reconcile_s3_orphans.py
@@ -395,8 +398,8 @@ Interactive OpenAPI specifications are served at `GET /docs` and `GET /redoc` wh
 |---|---|---|
 | **Authentication** | `POST /auth/register`, `POST /auth/login` | Public (IP rate-limited) |
 | **Notebooks** | `GET /notebooks`, `POST /notebooks`, `GET/PATCH/DELETE /notebooks/{id}` | Bearer JWT |
-| **Sources** | `POST /notebooks/{id}/sources/upload-url`, `GET /notebooks/{id}/sources`, `POST /sources/{id}/confirm`, `GET/DELETE /sources/{id}`, `GET /sources/{id}/view-url`, `GET /sources/{id}/content`, `GET /sources/{id}/events` (SSE) | Bearer JWT |
-| **Chat** | `POST /notebooks/{id}/chat` (SSE streaming RAG + citations), `GET /notebooks/{id}/messages` | Bearer JWT |
+| **Sources** | `POST /notebooks/{id}/sources/upload-url`, `GET /notebooks/{id}/sources`, `POST /sources/{id}/confirm`, `POST /sources/{id}/reingest`, `GET/DELETE /sources/{id}`, `GET /sources/{id}/view-url`, `GET /sources/{id}/content`, `GET /sources/{id}/events` (SSE) | Bearer JWT |
+| **Chat** | `POST /notebooks/{id}/chat/attachments/upload-url`, `POST /notebooks/{id}/chat` (SSE streaming RAG + multimodal + citations), `GET /notebooks/{id}/messages` | Bearer JWT |
 | **Studio & Podcast** | `POST/GET /notebooks/{id}/artifacts`, `GET /artifacts/tts-models`, `GET/DELETE /artifacts/{id}` | Bearer JWT |
 | **Usage** | `GET /notebooks/{id}/usage` | Bearer JWT |
 | **Health & Monitoring** | `GET /health`, `GET /health/ready`, `GET /metrics` (`METRICS_AUTH_TOKEN` optional), Web `GET /api/health` | Public / Optional Bearer |
@@ -423,7 +426,7 @@ Detailed developer commands live in [docs/testing.md](./docs/testing.md).
 ```bash
 cd notebook-clone
 
-# Offline Python suites (API 222, Worker 119, Eval 33) & release gate
+# Offline Python suites (API 231, Worker 132, Eval 33) & release gate
 make test
 make eval
 make redteam
@@ -441,15 +444,15 @@ Frontend, lint, static typing, and container verification:
 
 ```bash
 # Component pytest runs
-FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest apps/api/tests -q -m "not integration"
-FAST_EMBEDDING_FALLBACK=1 ../.venv/bin/pytest worker/tests -q
+FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest apps/api/tests -q -m "not integration"
+FAST_EMBEDDING_FALLBACK=1 .venv/bin/pytest worker/tests -q
 
-# Frontend checks (14 Node tests, TypeScript check, production build)
+# Frontend checks (18 Node tests, TypeScript check, production build)
 (cd apps/web && npx tsc --noEmit && npm test && npm run build)
 
 # Ruff + Mypy (matching .github/workflows/ci.yml)
-../.venv/bin/ruff check apps/api worker eval scripts
-../.venv/bin/mypy apps/api/app/rag/citation_verifier.py apps/api/app/rag/evidence.py \
+.venv/bin/ruff check apps/api worker eval scripts
+.venv/bin/mypy apps/api/app/rag/citation_verifier.py apps/api/app/rag/evidence.py \
   apps/api/app/core/rate_limit.py apps/api/app/core/prompt_security.py \
   apps/api/app/core/ssrf_transport.py
 
@@ -465,14 +468,14 @@ Operational runbooks: [Release Checklist](./docs/runbooks/release-checklist.md),
 
 ### Completed Core Platform
 - Hybrid ParadeDB BM25 + `pgvector` HNSW RAG with structure-aware parent-child chunking and Reciprocal Rank Fusion.
-- Two-stage Celery chord ingestion across PDF (with `PaddleOCR`/`Tesseract` OCR), DOCX, PPTX, web URLs, YouTube, and audio/video with live SSE updates.
-- Sentence-level citation verification linked to interactive PDF bounding boxes, character spans, and media timestamps.
-- Cached Map-Reduce Studio artifacts (`summary`, `faq`, `study_guide`, `timeline`) and `-16 LUFS` two-host Podcast Studio with 60fps synchronized transcript playback.
+- Two-stage Celery chord ingestion across PDF (VLM-first OCR with `PaddleOCR`/`Tesseract` fallback), DOCX, PPTX, standalone images (`ImageParser`), web URLs, YouTube, and audio/video with live SSE updates and `POST /sources/{id}/reingest`.
+- Sentence-level citation verification linked to interactive PDF bounding boxes, image regions (`ImageViewer`), character spans, and media timestamps, plus multimodal `Ctrl+V` query image pasting.
+- Editorial Light/Dark workspace with resizable panes, `Cmd/Ctrl+K` palette, interactive Study Guide quizzes/flashcards, persistent `MiniAudioBar`, and `-16 LUFS` two-host Podcast Studio with 60fps synchronized transcript playback.
 - Argon2id + JWT authentication, tenant isolation, Redis rate limiting, SSRF defense, XML prompt quarantine, Prometheus/OpenTelemetry observability, and automated eval/red-team/smoke/latency harnesses.
 
 ### Future Improvements & Contribution Ideas
 - Add an explicit root `LICENSE` file matching project distribution intent.
-- Register dedicated plain-text/Markdown/image parsers cleanly in `worker/ingestion/parsers/__init__.py` alongside existing document parsers.
+- Register dedicated plain-text/Markdown parsers cleanly in `worker/ingestion/parsers/__init__.py` alongside existing document and image parsers.
 - Add automated `--live-llm --llm-judge` evaluation runs in CI matrix workflows alongside deterministic offline gates.
 
 ---
