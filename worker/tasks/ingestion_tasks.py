@@ -49,6 +49,7 @@ from worker.ingestion import (
     ChildChunkData,
     DocxParser,
     EmbeddingBatcher,
+    ImageParser,
     ParentChunkData,
     PptxParser,
     PyMuPDFParser,
@@ -175,6 +176,50 @@ async def _async_update_source_status(source_id: str, status: str) -> None:
         await session.commit()
 
 
+async def _async_merge_source_meta(source_id: str, extra_meta: dict[str, Any]) -> None:
+    async with AsyncSessionLocal() as session:
+        stmt = select(Source).where(Source.id == uuid.UUID(source_id))
+        result = await session.execute(stmt)
+        src = result.scalar_one_or_none()
+        if not src:
+            return
+        merged = dict(src.meta or {})
+        merged.update(extra_meta)
+        await session.execute(
+            update(Source)
+            .where(Source.id == uuid.UUID(source_id))
+            .values(meta=merged)
+        )
+        await session.commit()
+
+
+def _annotate_reading_order_and_spans(blocks: list[Block]) -> None:
+    """Sort blocks in top-to-bottom visual reading order and compute heading/char spans."""
+    blocks.sort(
+        key=lambda block: (
+            block.page or 0,
+            (block.bbox or (0.0, 0.0, 0.0, 0.0))[1],
+            (block.bbox or (0.0, 0.0, 0.0, 0.0))[0],
+        )
+    )
+    active_heading_path: list[str] = []
+    char_offset = 0
+    for block in blocks:
+        if block.kind == "heading":
+            if block.heading_path:
+                active_heading_path = list(block.heading_path)
+            elif block.text.strip():
+                active_heading_path = [" ".join(block.text.split())]
+                block.heading_path = list(active_heading_path)
+        elif block.heading_path:
+            active_heading_path = list(block.heading_path)
+        elif active_heading_path:
+            block.heading_path = list(active_heading_path)
+
+        block.char_span = (char_offset, char_offset + len(block.text))
+        char_offset += len(block.text) + 2
+
+
 def mark_source_failed(source_id: str, error: str, *, source_type: str = "unknown") -> None:
     """Update sources.status = 'failed' and sources.error in DB."""
     log.error("source_failed", source_id=source_id, error=error)
@@ -207,6 +252,7 @@ def _clean_up_tmp_file(source_id: str) -> None:
     for ext in (
         ".pdf", ".docx", ".doc", ".pptx", ".ppt", ".html", ".htm",
         ".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".youtube", ".tmp",
+        ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tiff",
     ):
         local_path = f"/tmp/{source_id}{ext}"
         try:
@@ -309,6 +355,8 @@ def orchestrate_source_ingestion(source_id: str) -> None:
         ext = ".youtube"
     elif source.type == "audio":
         ext = file_ext if (source.storage_key and file_ext) else ".mp3"
+    elif source.type == "image":
+        ext = file_ext if (source.storage_key and file_ext) else ".png"
 
     # Cache raw file to /tmp for fast zero-copy memory-mapped parsing by chord workers
     local_tmp_path = f"/tmp/{source_id}{ext}"
@@ -445,6 +493,8 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
         target_ext = ".youtube"
     elif source.type == "audio":
         target_ext = file_ext if (source.storage_key and file_ext) else ".mp3"
+    elif source.type == "image":
+        target_ext = file_ext if (source.storage_key and file_ext) else ".png"
 
     # Check /tmp for cached file with matching extension
     candidate_path = f"/tmp/{source_id}{target_ext}"
@@ -539,29 +589,61 @@ def extract_page_batch(self: Any, source_id: str, batch_idx: int, pages: list[in
                     if block.page not in pages_with_ocr or block.kind == "table"
                 ]
                 blocks.extend(ocr_blocks)
-                blocks.sort(
-                    key=lambda block: (
-                        block.page or 0,
-                        (block.bbox or (0.0, 0.0, 0.0, 0.0))[1],
-                        (block.bbox or (0.0, 0.0, 0.0, 0.0))[0],
-                    )
+                _annotate_reading_order_and_spans(blocks)
+    elif isinstance(parser, ImageParser):
+        image_meta, png_bytes = parser.prepare_for_ocr(parse_target)
+        try:
+            run_async(
+                _async_merge_source_meta(
+                    source_id,
+                    {
+                        "width": image_meta.width,
+                        "height": image_meta.height,
+                        "image_format": image_meta.format_name,
+                        "mime_type": image_meta.mime_type,
+                    },
                 )
-                active_heading_path: list[str] = []
-                char_offset = 0
-                for block in blocks:
-                    if block.kind == "heading":
-                        if block.heading_path:
-                            active_heading_path = list(block.heading_path)
-                        elif block.text.strip():
-                            active_heading_path = [" ".join(block.text.split())]
-                            block.heading_path = list(active_heading_path)
-                    elif block.heading_path:
-                        active_heading_path = list(block.heading_path)
-                    elif active_heading_path:
-                        block.heading_path = list(active_heading_path)
+            )
+        except Exception as exc:
+            log.warning("image_meta_persist_failed", source_id=source_id, error=str(exc))
 
-                    block.char_span = (char_offset, char_offset + len(block.text))
-                    char_offset += len(block.text) + 2
+        image_key = f"ocr-pages/{source_id}/{batch_idx}/image-1.png"
+        get_s3_client().put_object(
+            Bucket=S3_BUCKET_SCRATCH,
+            Key=image_key,
+            Body=png_bytes,
+            ContentType="image/png",
+        )
+        try:
+            run_async(_async_update_source_status(source_id, "ocr"))
+            publish_event(
+                source_id,
+                "source.progress",
+                status="ocr",
+                processed_units=source.processed_units or 0,
+                total_units=source.total_units or 2,
+                batch_idx=batch_idx,
+            )
+        except Exception:
+            pass
+
+        from worker.tasks.ocr_tasks import ocr_page_batch
+
+        ocr_result = ocr_page_batch.apply_async(
+            args=(source_id, batch_idx, [1], [image_key]),
+            kwargs={"task_mode": "image"},
+            queue="ingest_ocr_gpu",
+        )
+        ocr_scratch_key = ocr_result.get(
+            timeout=3600,
+            disable_sync_subtasks=False,
+        )
+        ocr_blocks_payload = get_redis_client().get(ocr_scratch_key)
+        if ocr_blocks_payload:
+            blocks = [Block.from_dict(item) for item in json.loads(ocr_blocks_payload)]
+        else:
+            blocks = parser.parse(parse_target, source_title=source.title)
+        _annotate_reading_order_and_spans(blocks)
     elif isinstance(parser, PptxParser):
         blocks = parser.parse(parse_target, slides=pages)
     elif isinstance(parser, TrafilaturaWebParser):

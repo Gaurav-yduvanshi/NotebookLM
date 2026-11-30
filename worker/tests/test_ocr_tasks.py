@@ -285,3 +285,63 @@ def test_ocr_task_rejects_mismatched_page_and_image_lists() -> None:
          pytest.raises(ValueError, match="same length"):
         ocr_page_batch.run("source-1", 0, [1, 2], ["page.png"])
     s3_client.assert_not_called()
+
+
+def test_ocr_task_image_mode_uses_visual_prompt_and_non_empty_fallback() -> None:
+    mock_s3 = MagicMock()
+    mock_s3.get_object.return_value = {"Body": io.BytesIO(_png_bytes())}
+    mock_redis = MagicMock()
+
+    visual_blocks = [
+        Block(
+            text="Visual Summary",
+            kind="heading",
+            heading_path=["Visual Summary"],
+            page=1,
+            bbox=(0.04, 0.04, 0.96, 0.25),
+        ),
+        Block(
+            text="A flowchart linking client uploads to MinIO.",
+            kind="paragraph",
+            heading_path=["Visual Summary"],
+            page=1,
+            bbox=(0.04, 0.25, 0.96, 0.96),
+        ),
+    ]
+
+    with patch("worker.tasks.ocr_tasks.boto3.client", return_value=mock_s3), \
+         patch("worker.tasks.ocr_tasks._vlm_ocr_enabled", return_value=True), \
+         patch("worker.tasks.ocr_tasks._vlm_blocks", return_value=visual_blocks) as mock_vlm, \
+         patch("worker.tasks.ocr_tasks.get_redis_client", return_value=mock_redis):
+        scratch_key = ocr_page_batch.run(
+            "img-source-1",
+            0,
+            [1],
+            ["ocr-pages/img-source-1/0/image-1.png"],
+            task_mode="image",
+        )
+
+    assert scratch_key == "scratch:img-source-1:ocr:0"
+    assert mock_vlm.call_args.kwargs == {"task_mode": "image"}
+    saved = json.loads(mock_redis.set.call_args.args[1])
+    assert len(saved) == 2
+
+    # When OCR produces zero text on a standalone photo with VLM off, emit metadata block
+    mock_s3.get_object.return_value = {"Body": io.BytesIO(_png_bytes())}
+    with patch("worker.tasks.ocr_tasks.boto3.client", return_value=mock_s3), \
+         patch("worker.tasks.ocr_tasks._vlm_ocr_enabled", return_value=False), \
+         patch("worker.tasks.ocr_tasks._paddle_blocks", return_value=[]), \
+         patch("worker.tasks.ocr_tasks._tesseract_blocks", return_value=[]), \
+         patch("worker.tasks.ocr_tasks.get_redis_client", return_value=mock_redis):
+        ocr_page_batch.run(
+            "img-source-2",
+            0,
+            [1],
+            ["ocr-pages/img-source-2/0/image-1.png"],
+            task_mode="image",
+        )
+
+    fallback_saved = json.loads(mock_redis.set.call_args.args[1])
+    assert len(fallback_saved) == 1
+    assert "Uploaded image file" in fallback_saved[0]["text"]
+
